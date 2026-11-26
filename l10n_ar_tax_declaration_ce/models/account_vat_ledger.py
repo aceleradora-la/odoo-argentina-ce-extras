@@ -1,5 +1,36 @@
+import inspect
+
 from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
+
+# Códigos de IVA de l10n_ar que no son una alícuota: no corresponde (0),
+# no gravado (1) y exento (2).
+NOT_TAXABLE_VAT_CODES = ("0", "1", "2")
+
+# Diferencia relativa máxima entre la cotización guardada en la factura y la
+# que surge del asiento para considerar que son la misma (ver reginfo_rate).
+RATE_TOLERANCE = 0.0001
+
+
+def reginfo_rate(invoice_currency_rate, total_currency, total_company):
+    """Pesos por unidad de moneda extranjera, para el campo 18 del TXT.
+
+    Desde Odoo 18 `invoice_currency_rate` es la inversa de lo que pide ARCA
+    (unidades de moneda extranjera por peso), así que se invierte.
+
+    Si esa cotización no explica el total en pesos del asiento, manda el
+    asiento: es lo que quedó registrado contablemente. Pasa en comprobantes
+    anteriores a una migración de versión, donde el campo se recalculó con la
+    cotización de la tabla y dejó de coincidir con la que se usó al validar.
+    """
+    total_currency = abs(total_currency or 0.0)
+    total_company = abs(total_company or 0.0)
+    rate = 1.0 / invoice_currency_rate if invoice_currency_rate else 0.0
+    if total_currency and total_company:
+        tolerance = max(1.0, total_company * RATE_TOLERANCE)
+        if not rate or abs(total_currency * rate - total_company) > tolerance:
+            rate = total_company / total_currency
+    return round(rate, 6) or 1.0
 
 
 class AccountVatLedger(models.Model):
@@ -200,72 +231,146 @@ class AccountVatLedger(models.Model):
         "IVA Digital (RG 3685). Debe coincidir con la opción elegida al "
         "importar en el Portal IVA de ARCA ('Moneda y tipo de cambio'). "
         "'Moneda del comprobante' es el criterio original de la RG 3685 y "
-        "no requiere conversión; 'Pesos' convierte todos los importes a la "
-        "moneda de la compañía usando el tipo de cambio de cada comprobante.",
+        "es lo que informa Odoo Enterprise; 'Pesos' informa los importes en "
+        "pesos tal como quedaron en el asiento contable de cada comprobante.",
     )
 
     def _l10n_ar_reginfo_rate(self, invoice):
-        """Tipo de cambio guardado en el propio comprobante (Campo 18 del
-        Vouchers_*.txt). Usamos ESTE valor -no `res.currency._convert()`,
-        que busca la cotización de la tabla para la fecha del comprobante-
-        porque en AR el tipo de cambio suele cargarse a mano por
-        comprobante y puede no coincidir con la cotización oficial de esa
-        fecha; usar una fuente distinta de la que usó Odoo para calcular
-        `amount_total_signed`/`balance` deja un residuo de descuadre que
-        el Portal IVA de ARCA rechaza."""
-        return invoice.invoice_currency_rate
+        """Tipo de cambio del comprobante (Campo 18 del Vouchers_*.txt), en
+        pesos por unidad de la moneda del comprobante, que es lo que pide
+        ARCA (ej. 1545,500000). Ver `reginfo_rate`."""
+        if invoice.currency_id == invoice.company_currency_id:
+            return 1.0
+        return reginfo_rate(
+            invoice.invoice_currency_rate,
+            invoice.amount_total_in_currency_signed,
+            invoice.amount_total_signed,
+        )
 
-    def _l10n_ar_reginfo_to_company_currency(self, invoice, amount):
-        return invoice.company_currency_id.round(amount * self._l10n_ar_reginfo_rate(invoice))
+    def _l10n_ar_reginfo_in_pesos(self, invoice):
+        """El comprobante es en moneda extranjera y el TXT se pidió en pesos."""
+        return self.libro_iva_currency_mode == "company_currency" and invoice.currency_id != invoice.company_currency_id
+
+    def _l10n_ar_reginfo_entry_sign(self, invoice):
+        """Signo para pasar el `balance` de las líneas del asiento al signo
+        con el que se informa el comprobante (mismo criterio que l10n_ar)."""
+        sign = -1 if invoice.is_inbound() else 1
+        if (
+            invoice.move_type in ("out_refund", "in_refund")
+            and invoice.l10n_latam_document_type_id.code in invoice._get_l10n_ar_codes_used_for_inv_and_ref()
+        ):
+            sign = -sign
+        return sign
+
+    def _l10n_ar_reginfo_entry_amounts(self, invoice):
+        """Desglose del comprobante en pesos, tomado del asiento.
+
+        Para el modo 'Pesos' no se convierte importe por importe: cada
+        redondeo dejaría un residuo y el Portal IVA de ARCA rechaza el
+        comprobante cuando el total no es la suma de sus componentes. Se leen
+        los pesos que Odoo ya asentó (`balance`), que suman exacto.
+        """
+        sign = self._l10n_ar_reginfo_entry_sign(invoice)
+        round_amount = invoice.company_currency_id.round
+        profits_tax_group = (
+            self.env["account.chart.template"]
+            .with_company(invoice.company_id)
+            .ref("tax_group_percepcion_ganancias", raise_if_not_found=False)
+        ) or self.env["account.tax.group"]
+        tax_lines = invoice.line_ids.filtered("tax_line_id")
+
+        def tax_total(condition):
+            lines = tax_lines.filtered(lambda line: condition(line.tax_line_id.tax_group_id))
+            return round_amount(sign * sum(lines.mapped("balance")))
+
+        def base_total(vat_code):
+            lines = invoice.invoice_line_ids.filtered(
+                lambda line: vat_code in line.tax_ids.mapped("tax_group_id.l10n_ar_vat_afip_code")
+            )
+            return round_amount(sign * sum(lines.mapped("balance")))
+
+        return {
+            "vat_amount": tax_total(lambda group: bool(group.l10n_ar_vat_afip_code)),
+            "vat_exempt_base_amount": base_total("2"),
+            "vat_untaxed_base_amount": base_total("1"),
+            "iibb_perc_amount": tax_total(lambda group: group.l10n_ar_tribute_afip_code == "07"),
+            "mun_perc_amount": tax_total(lambda group: group.l10n_ar_tribute_afip_code == "08"),
+            "intern_tax_amount": tax_total(lambda group: group.l10n_ar_tribute_afip_code == "04"),
+            "other_taxes_amount": tax_total(lambda group: group.l10n_ar_tribute_afip_code == "99"),
+            "vat_perc_amount": tax_total(lambda group: group.l10n_ar_tribute_afip_code == "06"),
+            "profits_perc_amount": tax_total(lambda group: group == profits_tax_group),
+            "other_perc_amount": tax_total(
+                lambda group: group.l10n_ar_tribute_afip_code == "09" and group != profits_tax_group
+            ),
+        }
+
+    def _l10n_ar_reginfo_entry_vat(self, invoice):
+        """{código de alícuota: (neto gravado, IVA)} en pesos, desde el asiento."""
+        sign = self._l10n_ar_reginfo_entry_sign(invoice)
+        round_amount = invoice.company_currency_id.round
+        totals = {}
+        for line in invoice.invoice_line_ids:
+            for code in set(line.tax_ids.mapped("tax_group_id.l10n_ar_vat_afip_code")):
+                if code and code not in NOT_TAXABLE_VAT_CODES:
+                    base, tax = totals.get(code, (0.0, 0.0))
+                    totals[code] = (base + sign * line.balance, tax)
+        for line in invoice.line_ids.filtered("tax_line_id"):
+            code = line.tax_line_id.tax_group_id.l10n_ar_vat_afip_code
+            if code and code not in NOT_TAXABLE_VAT_CODES:
+                base, tax = totals.get(code, (0.0, 0.0))
+                totals[code] = (base, tax + sign * line.balance)
+        # la alícuota 0% (código 3) informa base y nunca impuesto
+        return {
+            code: (round_amount(base), 0.0 if code == "3" else round_amount(tax))
+            for code, (base, tax) in totals.items()
+        }
 
     def _get_tax_row(self, invoice, base, code, tax_amount, impo=False):
-        """`invoice._get_vat()` (l10n_ar, Community) siempre devuelve
-        BaseImp/Importe en la moneda del comprobante (amount_currency); no
-        tiene opción de moneda. Si el modo elegido es 'Pesos', convertimos acá
-        antes de armar la fila (ver `libro_iva_currency_mode` y
-        `_get_REGINFO_CV_CBTE`, que resuelve el mismo problema para el
-        'Importe Total' del archivo de comprobantes)."""
-        if self.libro_iva_currency_mode == "company_currency" and invoice.currency_id != invoice.company_currency_id:
-            base = self._l10n_ar_reginfo_to_company_currency(invoice, base)
-            tax_amount = self._l10n_ar_reginfo_to_company_currency(invoice, tax_amount)
+        """`invoice._get_vat()` (l10n_ar) siempre devuelve BaseImp/Importe en
+        la moneda del comprobante. En modo 'Pesos' se reemplazan por los
+        importes en pesos del asiento (ver `_l10n_ar_reginfo_entry_vat`)."""
+        if self._l10n_ar_reginfo_in_pesos(invoice):
+            base, tax_amount = self._l10n_ar_reginfo_entry_vat(invoice).get(str(code), (base, tax_amount))
         return super()._get_tax_row(invoice, base, code, tax_amount, impo=impo)
 
     def _l10n_ar_reginfo_amounts(self, inv):
         """Monto total y desglose de impuestos del comprobante, en la moneda
         elegida por `libro_iva_currency_mode`.
 
-        `l10n_ar_reports._get_REGINFO_CV_CBTE` (Vouchers_*.txt) hardcodea
-        `inv._l10n_ar_get_amounts(company_currency=True)` y
-        `inv.amount_total_signed`: SIEMPRE en pesos, sin dar opción, mientras
-        que `_get_vat()` (Alicuots_*.txt) siempre está en moneda del
-        comprobante. Para comprobantes en moneda extranjera, el TXT queda
-        con el "Importe Total" en pesos y las alícuotas en la moneda
-        original: el Portal IVA de ARCA lo rechaza con
-        "El Importe Total (X) no coincide con la suma de los demás montos (Y)".
+        `l10n_ar_reports._get_REGINFO_CV_CBTE` (Vouchers_*.txt) informa el
+        total y el desglose SIEMPRE en pesos, mientras que `_get_vat()`
+        (Alicuots_*.txt) siempre está en moneda del comprobante: en moneda
+        extranjera el Portal IVA de ARCA lo rechaza con "El Importe Total (X)
+        no coincide con la suma de los demás montos (Y)". Acá los dos archivos
+        salen en la misma moneda.
 
-        Para no depender de si `_l10n_ar_get_amounts` acepta o no el kwarg
-        `company_currency` (cambia según la versión de Odoo: existía en
-        17.0, se quitó en 18.0/19.0, donde el método ya sólo devuelve
-        moneda del comprobante), lo llamamos siempre sin kwargs y
-        convertimos nosotros mismos si corresponde, usando el tipo de
-        cambio propio del comprobante (ver _l10n_ar_reginfo_rate).
+        Desde Odoo 18, `_l10n_ar_get_amounts` necesita las líneas base: sin
+        ellas devuelve todo en cero (percepciones, exento, no gravado, IVA).
         """
-        amounts = inv._l10n_ar_get_amounts()
-        amount_total = (1 if inv.is_inbound() else -1) * inv.amount_total_in_currency_signed
-        if self.libro_iva_currency_mode == "company_currency" and inv.currency_id != inv.company_currency_id:
-            amounts = {
-                key: self._l10n_ar_reginfo_to_company_currency(inv, value)
-                for key, value in amounts.items()
-            }
-            amount_total = (1 if inv.is_inbound() else -1) * inv.amount_total_signed
-        return amounts, amount_total
+        sign = 1 if inv.is_inbound() else -1
+        if self._l10n_ar_reginfo_in_pesos(inv):
+            return self._l10n_ar_reginfo_entry_amounts(inv), sign * inv.amount_total_signed
+
+        if "base_lines" in inspect.signature(inv._l10n_ar_get_amounts).parameters:
+            amounts = inv._l10n_ar_get_amounts(base_lines=inv._get_rounded_base_and_tax_lines()[0])
+            # l10n_ar deja las percepciones nacionales que no son de ganancias
+            # (tributo 09) bajo otra clave y nunca completa `other_perc_amount`.
+            amounts["other_perc_amount"] = (
+                amounts.get("other_perc_amount") or amounts.get("tribute_09_non_profit") or 0.0
+            )
+        else:
+            # core anterior al cambio: calcula desde el asiento sin argumentos
+            amounts = inv._l10n_ar_get_amounts()
+        return amounts, sign * inv.amount_total_in_currency_signed
 
     def _get_REGINFO_CV_CBTE(self, alicuotas):
-        """Override completo de l10n_ar_reports (19.0/18.0, ver
-        _l10n_ar_reginfo_amounts): única diferencia con el original es que
-        `amounts`/`amount_total` salen de `_l10n_ar_reginfo_amounts` (según
-        `libro_iva_currency_mode`) en vez de estar hardcodeados a pesos.
-        Resto del método sin cambios respecto a l10n_ar_reports."""
+        """Override completo de l10n_ar_reports (19.0/18.0). Dos diferencias
+        con el original, el resto del método está sin cambios:
+
+        * `amounts`/`amount_total` salen de `_l10n_ar_reginfo_amounts` (según
+          `libro_iva_currency_mode`) en vez de estar hardcodeados a pesos.
+        * el tipo de cambio sale de `_l10n_ar_reginfo_rate` (pesos por unidad)
+          en vez de `invoice_currency_rate`, que es la inversa."""
         self.ensure_one()
         res = []
         invoices = self._get_txt_invoices()
@@ -273,7 +378,7 @@ class AccountVatLedger(models.Model):
             # si no existe la factura en alicuotas es porque no tienen ninguna
             cant_alicuotas = len(alicuotas.get(inv))
 
-            currency_rate = inv.invoice_currency_rate
+            currency_rate = self._l10n_ar_reginfo_rate(inv)
             currency_code = inv.currency_id.l10n_ar_afip_code
 
             invoice_number, pos_number = self._get_pos_and_invoice_invoice_number(inv)
