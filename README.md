@@ -44,6 +44,15 @@ Extensión de `l10n_ar_afipws_fe` para cuando ARCA no responde: las facturas se 
 
 Ver la documentación en [l10n_ar_afipws_fe_resilience/README.md](l10n_ar_afipws_fe_resilience/README.md)
 
+### l10n_ar_fiscal_ws_resilience
+
+Lo mismo que `l10n_ar_afipws_fe_resilience`, para la arquitectura nueva de ADHOC en 19.0 (`l10n_ar_fiscal_ws`). Queda preparado para cuando se migre; mientras la base use `l10n_ar_afipws_fe` se instala el otro.
+
+**Versiones disponibles:**
+- Odoo 19.0 Community: rama `19.0`
+
+Ver la documentación en [l10n_ar_fiscal_ws_resilience/README.md](l10n_ar_fiscal_ws_resilience/README.md)
+
 ### l10n_ar_financial_reports_ce
 
 Reportes financieros interactivos estilo Enterprise para Odoo Community: Libro mayor de la empresa, Libro mayor, Cuenta por cobrar vencida y Cuenta por pagar vencida, en pantalla (OWL) con filas desplegables y filtros en vivo, más export opcional a PDF y Excel.
