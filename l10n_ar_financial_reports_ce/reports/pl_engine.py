@@ -90,6 +90,22 @@ def matching_lines(rules, code, account_id, tag_ids):
     return result
 
 
+def top_level_ids(chains):
+    """Ids que no tienen ningún superior dentro de la misma selección.
+
+    Cada empresa se consulta junto con sus sucursales (child_of): si además
+    se recorriera una sucursal seleccionada, sus asientos se sumarían de
+    nuevo.
+
+    :param chains: {id: ids de la empresa y de todos sus superiores}
+    """
+    selected = set(chains)
+    return {
+        company_id for company_id, chain in chains.items()
+        if not (set(chain) - {company_id}) & selected
+    }
+
+
 def pick_structure(candidates, company_chain):
     """Estructura por defecto para una empresa.
 
