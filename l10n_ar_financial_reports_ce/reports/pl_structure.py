@@ -8,7 +8,7 @@ import re
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
-from .pl_engine import pick_structure
+from .pl_engine import AR_PREFIXES, ar_prefix_updates, pick_structure
 
 CODE_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 RESERVED_CODES = {
@@ -36,9 +36,47 @@ class L10nArPlStructure(models.Model):
              'Vacío = disponible para todas. Cada empresa abre por defecto '
              'la estructura asignada a ella o a su empresa superior más '
              'cercana.')
+    percent_base_code = fields.Char(
+        string='Base del % sobre ventas',
+        help='Código de la línea que vale 100 % (ej. el total de ingresos). '
+             'Con un código cargado, el reporte agrega por período la columna '
+             '"% s/ventas" para cada línea y cuenta. Vacío = sin columna.')
     line_ids = fields.One2many(
         'l10n_ar.pl.structure.line', 'structure_id',
         string='Líneas', copy=True)
+
+    @api.model
+    def _l10n_ar_fix_default_structure(self):
+        """Corrige la estructura AR distribuida (usada por la migración).
+
+        Solo si nadie cambió sus prefijos y alguna empresa usa los códigos
+        del plan argentino de Odoo (gastos administrativos 5.3.1.01.xxx).
+        Con otra numeración no se toca. :returns: bool, si se modificó.
+        """
+        structure = self.env.ref(
+            'l10n_ar_financial_reports_ce.pl_structure_ar',
+            raise_if_not_found=False)
+        if not structure:
+            return False
+        lines = {line.code: line for line in structure.line_ids}
+        updates = ar_prefix_updates({
+            code: lines[code].account_prefixes
+            for code in AR_PREFIXES if code in lines})
+        if not updates:
+            return False
+        Account = self.env['account.account'].sudo()
+        if not any(
+                Account.with_company(company).search_count(
+                    [('code', '=like', '5.3.1.01.%')], limit=1)
+                for company in self.env['res.company'].sudo().search([])):
+            return False
+        for code, prefixes in updates.items():
+            lines[code].account_prefixes = prefixes
+        if lines['OG'].name == 'Otros gastos':
+            lines['OG'].name = 'Impuestos'
+        if not structure.percent_base_code:
+            structure.percent_base_code = 'VN'
+        return True
 
     @api.model
     def _company_chain(self, company):

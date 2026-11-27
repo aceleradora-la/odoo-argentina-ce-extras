@@ -52,6 +52,35 @@ vez en la barra) y, al comparar períodos, se puede sumar una columna de
   ejemplo, resultado del ejercicio y no asignados en la Hoja de balance).
   Entre líneas con el mismo saldo, la toma la primera.
 
+### Detalle y vuelta al reporte
+
+Al hacer clic en un importe, la lista de apuntes muestra **Balance** (Debe y
+Haber quedan como columnas opcionales). Al volver por la ruta de navegación,
+el reporte conserva filtros, filas desplegadas, buscador, columnas ocultas y
+posición. Se recuerda por pestaña, mientras el reporte temporal exista en el
+servidor. Entrar desde el menú abre el reporte con sus valores por defecto.
+
+### Total de los períodos
+
+En el Estado de resultados, al comparar **períodos anteriores**, se agrega al
+final el grupo *Total*, que suma los períodos mostrados (con subcolumnas
+analíticas, una por cuenta y su total). Los porcentajes del Total se calculan
+sobre los importes sumados. Se oculta desde el menú de comparación. No aplica
+a la Hoja de balance ni a las otras comparaciones.
+
+### % sobre ventas
+
+En la estructura, **Base del % sobre ventas** indica el código de la línea
+que vale 100 %. El reporte agrega por período la columna *% s/ventas* para
+cada línea y cuenta, también en PDF y Excel. Se oculta desde las opciones de
+la barra. Los gastos, que se muestran en negativo, dan porcentajes negativos.
+Con subcolumnas analíticas se calcula sobre el Total del período.
+
+La estructura AR incluida sigue el plan argentino de Odoo: costo `5.1`,
+comerciales `5.2`, administrativos `5.3`, impuestos `5.4` y `5.5`,
+financieros `5.6`. Al actualizar a 2.10.0 se corrige sola únicamente si no
+fue modificada y alguna empresa usa esa numeración.
+
 ## Características
 
 - Pantalla interactiva: encabezado y primera columna fijos, filas
