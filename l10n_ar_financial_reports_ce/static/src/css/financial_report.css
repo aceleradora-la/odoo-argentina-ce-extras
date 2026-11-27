@@ -90,7 +90,25 @@
     flex: 0 0 auto;
 }
 
-/* Menú de columnas flotante: fixed para escapar del overflow de la toolbar. */
+/* Botones de filtro: todos iguales (ícono + etiqueta), como Enterprise. */
+.o_arfr_report .o_arfr_toolbar .o_arfr_tb_btn {
+    border: 1px solid var(--arfr-line-strong);
+    background-color: var(--arfr-surface);
+    white-space: nowrap;
+}
+.o_arfr_report .o_arfr_toolbar .o_arfr_tb_btn:hover {
+    background-color: var(--arfr-hover);
+}
+.o_arfr_report .o_arfr_toolbar .o_arfr_tb_btn .fa {
+    color: var(--arfr-muted);
+}
+.o_arfr_report .o_arfr_toolbar .o_arfr_currency {
+    color: var(--arfr-muted);
+    font-size: 0.8125rem;
+    padding: 0 0.25rem;
+}
+
+/* Menús flotantes: fixed para escapar del overflow de la toolbar. */
 .o_arfr_menu_backdrop {
     position: fixed;
     inset: 0;
@@ -100,9 +118,22 @@
     position: fixed;
     z-index: 1056;
     max-height: 320px;
+    overflow-x: hidden;
     overflow-y: auto;
     min-width: 240px;
     max-width: 260px;
+}
+.o_arfr_columns_menu input[type="date"] {
+    min-width: 0;
+}
+.o_arfr_columns_menu.o_arfr_wide_menu {
+    min-width: 340px;
+    max-width: 380px;
+    max-height: 420px;
+}
+.o_arfr_columns_menu .o_arfr_num_input {
+    width: 72px;
+    flex: 0 0 auto;
 }
 
 .o_arfr_banner {
@@ -173,6 +204,10 @@
     align-items: center;
     max-width: 400px;
 }
+/* Íconos del nombre (flecha, spinner): no se comprimen con nombres largos. */
+.o_arfr_report .o_arfr_name > .fa {
+    flex: 0 0 auto;
+}
 .o_arfr_report .o_arfr_name_text {
     flex: 0 1 auto;
     min-width: 0;
@@ -187,6 +222,55 @@
 .o_arfr_report .o_arfr_table .o_arfr_line_row td { color: var(--arfr-muted); }
 .o_arfr_report .o_arfr_table tbody tr:hover td {
     background-color: var(--arfr-hover);
+}
+
+/* Niveles de jerarquía de los reportes estructurados (la sangría va
+   inline según el nivel). 0 = título o total principal. */
+.o_arfr_report .o_arfr_table .o_arfr_lvl_0 td {
+    font-weight: 700;
+    font-size: 1.02em;
+}
+.o_arfr_report .o_arfr_table .o_arfr_lvl_2 td,
+.o_arfr_report .o_arfr_table .o_arfr_lvl_3 td {
+    font-weight: 400;
+}
+.o_arfr_report .o_arfr_table .o_arfr_no_lines { cursor: default; }
+/* Título de sección: sin importes, separa bloques. */
+.o_arfr_report .o_arfr_table .o_arfr_title_row td {
+    padding-top: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    box-shadow: inset 0 -1px 0 var(--arfr-line-strong);
+}
+/* Subtotal al pie del detalle desplegado. */
+.o_arfr_report .o_arfr_table .o_arfr_subtotal_row td {
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 var(--arfr-line-strong),
+                inset 0 -1px 0 var(--arfr-line);
+}
+
+/* Columna de variación %: más angosta y atenuada. */
+.o_arfr_report .o_arfr_table .o_arfr_pct {
+    font-size: 0.875em;
+    width: 1%;
+}
+
+/* Acciones de fila (⋮): aparecen al pasar el mouse. */
+.o_arfr_report .o_arfr_row_menu_btn {
+    margin-left: auto;
+    padding: 0 0.4rem;
+    color: var(--arfr-muted);
+    visibility: hidden;
+    flex: 0 0 auto;
+}
+.o_arfr_report .o_arfr_table tr:hover .o_arfr_row_menu_btn {
+    visibility: visible;
+}
+
+/* Con scroll horizontal, la columna fija proyecta sombra sobre el resto. */
+.o_arfr_report.o_arfr_hscrolled .o_arfr_table .o_arfr_col_name {
+    box-shadow: inset 0 -1px 0 var(--arfr-line),
+                6px 0 6px -4px rgba(0, 0, 0, 0.14);
 }
 
 /* Filas "Total destacado" de los reportes estructurados. */

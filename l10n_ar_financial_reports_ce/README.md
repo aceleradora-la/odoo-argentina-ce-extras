@@ -28,6 +28,13 @@ Reportes contables estilo Enterprise para **Odoo 19 Community**, en pantalla
   angosto). Nota: al mezclar compañías con monedas distintas los importes
   se suman en la moneda de cada compañía.
 
+En los reportes estructurados (Estado de resultados y Hoja de balance) cada
+línea tiene además un **nivel** (0 = título o total principal, 1 = sección,
+2-3 = subsecciones con sangría) y existe el tipo **Título** para encabezados
+sin importes. Los importes se muestran sin símbolo de moneda (se indica una
+vez en la barra) y, al comparar períodos, se puede sumar una columna de
+**variación %** contra el período anterior.
+
 ## Características
 
 - Pantalla interactiva: encabezado y primera columna fijos, filas

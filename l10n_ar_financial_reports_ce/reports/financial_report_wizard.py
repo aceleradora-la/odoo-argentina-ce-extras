@@ -41,7 +41,7 @@ UPDATABLE_FIELDS = {
     'account_type_filter', 'period_length', 'based_on', 'show_details',
     'unreconciled_only', 'structure_id', 'comparison_mode',
     'comparison_periods', 'comparison_date_from', 'comparison_date_to',
-    'period_order', 'analytic_account_ids',
+    'period_order', 'analytic_account_ids', 'show_variation',
 }
 
 
@@ -112,6 +112,10 @@ class L10nArFinancialReportWizard(models.TransientModel):
         ('desc', 'Descendente'),
         ('asc', 'Ascendente'),
     ], string='Orden del período', required=True, default='desc')
+    show_variation = fields.Boolean(
+        string='Mostrar variación %', default=False,
+        help='Agrega, en cada período comparado, una columna con la '
+             'variación porcentual contra el período anterior.')
     analytic_account_ids = fields.Many2many(
         'account.analytic.account', string='Cuentas analíticas',
         help='Con cuentas seleccionadas, cada período se abre en una '
@@ -170,8 +174,13 @@ class L10nArFinancialReportWizard(models.TransientModel):
         return ['posted'] if self.target_move == 'posted' else ['posted', 'draft']
 
     def _fmt(self, value):
-        return formatLang(self.env, value or 0.0,
-                          currency_obj=self._currency())
+        currency = self._currency()
+        if self._is_structured():
+            # Como Enterprise: sin símbolo en cada celda (la moneda se
+            # indica una sola vez, en la toolbar y en el encabezado).
+            return formatLang(self.env, value or 0.0,
+                              digits=currency.decimal_places)
+        return formatLang(self.env, value or 0.0, currency_obj=currency)
 
     def _fmt_date(self, value):
         return format_date(self.env, value) if value else ''
@@ -369,6 +378,12 @@ class L10nArFinancialReportWizard(models.TransientModel):
             'comparison_mode': self.comparison_mode,
             'comparison_periods': self.comparison_periods,
             'period_order': self.period_order,
+            'show_variation': self.show_variation,
+            'comparison_date_from': fields.Date.to_string(
+                self.comparison_date_from) or False,
+            'comparison_date_to': fields.Date.to_string(
+                self.comparison_date_to) or False,
+            'currency_symbol': self._currency().symbol,
             'structure_id': self.structure_id.id or False,
             'analytic_ids': self.analytic_account_ids.ids,
             'analytic_options': self._pl_analytic_options()
@@ -915,6 +930,8 @@ class L10nArFinancialReportWizard(models.TransientModel):
     def _pl_columns(self):
         periods = self._pl_periods()
         analytics = self._pl_analytics()
+        variation_of = {int(key[1:-2])
+                        for key, _cur, _prev in self._pl_variation_pairs()}
         cols = []
         for pi, (label, _df, _dt) in enumerate(periods):
             if analytics:
@@ -929,7 +946,52 @@ class L10nArFinancialReportWizard(models.TransientModel):
             else:
                 cols.append({'key': 'p%d' % pi, 'label': 'Balance',
                              'type': 'monetary', 'group': label})
+            if pi in variation_of:
+                cols.append({'key': 'p%d_v' % pi, 'label': '%',
+                             'type': 'percent', 'group': label})
         return cols
+
+    def _pl_variation_pairs(self):
+        """[(key_variación, key_actual, key_anterior)] por período comparado.
+
+        Cada período se compara contra el cronológicamente anterior (el
+        siguiente en la lista si el orden es descendente, el previo si es
+        ascendente); el más antiguo no tiene variación. Con subcolumnas
+        analíticas la variación se calcula sobre el Total del período."""
+        if not self.show_variation or self.comparison_mode == 'none':
+            return []
+        periods = self._pl_periods()
+        suffix = '_t' if self._pl_analytics() else ''
+        step = 1 if self.period_order != 'asc' else -1
+        pairs = []
+        for pi in range(len(periods)):
+            prev = pi + step
+            if 0 <= prev < len(periods):
+                pairs.append(('p%d_v' % pi,
+                              'p%d%s' % (pi, suffix),
+                              'p%d%s' % (prev, suffix)))
+        return pairs
+
+    def _pct_cell(self, current, previous):
+        """Celda de variación porcentual de current contra previous."""
+        if current is None or previous is None:
+            return {'display': '', 'value': None}
+        currency = self._currency()
+        if currency.is_zero(previous):
+            if currency.is_zero(current):
+                return {'display': '', 'value': None}
+            return {'display': 'n/a', 'value': None, 'class': 'o_arfr_zero'}
+        value = (current - previous) / abs(previous) * 100.0
+        cls = 'o_arfr_zero'
+        if value > 0.05:
+            cls = 'text-success'
+        elif value < -0.05:
+            cls = 'text-danger'
+        return {
+            'display': '%s %%' % formatLang(self.env, value, digits=1),
+            'value': round(value, 4),
+            'class': cls,
+        }
 
     def _pl_col_specs(self):
         """{col_key: (period_index, analytic_id | None)} — None = total
@@ -1108,11 +1170,15 @@ class L10nArFinancialReportWizard(models.TransientModel):
         comp = self._pl_compute()
         currency = self._currency()
         col_specs = self._pl_col_specs()
+        pairs = self._pl_variation_pairs()
         values_by_code = {}
         groups = []
         for line in comp['structure'].line_ids:
             raw_vals = {}
-            if line.line_type == 'accounts':
+            if line.line_type == 'title':
+                # Título de sección: sin importes ni detalle.
+                raw_vals = {key: None for key in col_specs}
+            elif line.line_type == 'accounts':
                 ids = comp['line_accounts'].get(line.id, set())
                 mode = line.balance_mode or 'period'
                 sign = 1.0 if line.sign == 'debit' else -1.0
@@ -1140,17 +1206,23 @@ class L10nArFinancialReportWizard(models.TransientModel):
                         raw_vals[key] = None
             values_by_code[line.code] = {
                 key: (value or 0.0) for key, value in raw_vals.items()}
+            values = {
+                key: (self._money_cell(value) if value is not None
+                      else {'display': '', 'value': None})
+                for key, value in raw_vals.items()
+            }
+            for key_v, key_cur, key_prev in pairs:
+                values[key_v] = self._pct_cell(
+                    raw_vals.get(key_cur), raw_vals.get(key_prev))
             groups.append({
                 'key': line.id,
                 'name': line.name,
                 'style': line.style,
+                'level': line.level,
+                'is_title': line.line_type == 'title',
                 'has_lines': bool(comp['line_accounts'].get(line.id)),
                 'drillable': line.line_type == 'accounts',
-                'values': {
-                    key: (self._money_cell(value) if value is not None
-                          else {'display': '', 'value': None})
-                    for key, value in raw_vals.items()
-                },
+                'values': values,
             })
         return groups, {}
 
@@ -1158,6 +1230,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
         comp = self._pl_compute()
         currency = self._currency()
         col_specs = self._pl_col_specs()
+        pairs = self._pl_variation_pairs()
         wanted = set(group_keys) if group_keys is not None else None
         result = {}
         for line in comp['structure'].line_ids:
@@ -1173,6 +1246,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 key=lambda a: comp['acc_info'].get(a, ('', ''))[0])
             for account_id in account_ids:
                 values = {}
+                raw_vals = {}
                 nonzero = False
                 for key, (pi, analytic_id) in col_specs.items():
                     if analytic_id is None:
@@ -1184,9 +1258,13 @@ class L10nArFinancialReportWizard(models.TransientModel):
                     value = currency.round(sign * raw)
                     if not currency.is_zero(value):
                         nonzero = True
+                    raw_vals[key] = value
                     values[key] = self._money_cell(value)
                 if not nonzero:
                     continue
+                for key_v, key_cur, key_prev in pairs:
+                    values[key_v] = self._pct_cell(
+                        raw_vals.get(key_cur), raw_vals.get(key_prev))
                 code, name = comp['acc_info'].get(account_id, ('', ''))
                 rows.append({
                     'name': ('%s %s' % (code, name)).strip(),
@@ -1219,7 +1297,12 @@ class L10nArFinancialReportWizard(models.TransientModel):
             pi, analytic_id = spec
             date_from, date_to = self._pl_mode_range(comp['periods'], pi, mode)
         else:
-            date_from, date_to, analytic_id = self.date_from, self.date_to, None
+            # Fila completa (menú de la fila): período base, respetando el
+            # modo de saldo de la línea.
+            periods = comp['periods']
+            base_pi = len(periods) - 1 if self.period_order == 'asc' else 0
+            date_from, date_to = self._pl_mode_range(periods, base_pi, mode)
+            analytic_id = None
         domain = self._common_domain() + [
             ('date', '<=', date_to),
             ('account_id', 'in', account_ids),

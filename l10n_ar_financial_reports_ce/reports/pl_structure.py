@@ -47,7 +47,13 @@ class L10nArPlStructureLine(models.Model):
     line_type = fields.Selection([
         ('accounts', 'Suma de cuentas'),
         ('formula', 'Fórmula'),
-    ], string='Tipo', required=True, default='accounts')
+        ('title', 'Título'),
+    ], string='Tipo', required=True, default='accounts',
+        help='Título: encabezado de sección sin importes (ej. ACTIVO).')
+    level = fields.Integer(
+        string='Nivel', default=1,
+        help='Jerarquía visual de la línea: 0 = título o total principal '
+             '(más destacado), 1 = sección, 2 y 3 = subsecciones con sangría.')
     account_prefixes = fields.Char(
         string='Prefijos de cuenta',
         help='Prefijos de código de cuenta separados por coma. '
