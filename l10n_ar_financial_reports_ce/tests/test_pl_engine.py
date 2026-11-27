@@ -6,6 +6,7 @@ from odoo.addons.l10n_ar_financial_reports_ce.reports.pl_engine import (
     evaluate_formulas,
     matching_lines,
     pick_structure,
+    top_level_ids,
 )
 
 
@@ -84,6 +85,14 @@ class TestPlEngine(BaseCase):
                  _rule(2, 'before_fy', prefixes=['4', '5']),
                  _rule(3, 'fy', prefixes=['4', '5'])]
         self.assertEqual(matching_lines(rules, '4.01.101', 9, set()), [2, 3])
+
+    def test_branches_are_not_walked_twice(self):
+        # 1 es raíz de 5, y 5 de 38; 71 es otra raíz.
+        chains = {1: [1], 5: [1, 5], 38: [1, 5, 38], 71: [71]}
+        self.assertEqual(top_level_ids(chains), {1, 71})
+        # Sin la raíz seleccionada, manda el superior que sí está.
+        self.assertEqual(
+            top_level_ids({5: [1, 5], 38: [1, 5, 38], 3: [1, 2, 3]}), {5, 3})
 
     def test_structure_of_the_closest_company(self):
         candidates = [(10, set()), (20, {1}), (30, {5})]
