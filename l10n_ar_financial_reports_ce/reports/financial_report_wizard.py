@@ -16,7 +16,12 @@ from odoo.exceptions import UserError
 from odoo.tools.misc import format_date, formatLang
 from odoo.tools.safe_eval import safe_eval
 
-from .pl_engine import evaluate_formulas, matching_lines, top_level_ids
+from .pl_engine import (
+    evaluate_formulas,
+    matching_lines,
+    selected_share,
+    top_level_ids,
+)
 
 # Tipos de cuenta que NO arrastran saldo inicial de ejercicios anteriores
 # (resultados): su saldo inicial arranca en el inicio del ejercicio fiscal.
@@ -69,6 +74,13 @@ class L10nArFinancialReportWizard(models.TransientModel):
     date_to = fields.Date(string='Hasta')
     # Fecha de corte para las cuentas vencidas.
     date_at = fields.Date(string='Al')
+    # Empresas habilitadas en la pantalla. El Excel se pide con una llamada
+    # web común, sin ese contexto: Odoo usaría todas las empresas del usuario.
+    screen_company_ids = fields.Many2many(
+        'res.company', 'l10n_ar_fin_report_screen_company_rel',
+        'wizard_id', 'company_id', string='Compañías de la pantalla')
+    screen_company_id = fields.Many2one(
+        'res.company', string='Compañía activa de la pantalla')
     target_move = fields.Selection([
         ('posted', 'Asientos registrados'),
         ('all', 'Todos los asientos'),
@@ -167,6 +179,30 @@ class L10nArFinancialReportWizard(models.TransientModel):
 
     def _main_company(self):
         return self._get_companies()[0]
+
+    def _store_screen_companies(self):
+        """Recuerda las empresas con las que se está viendo el reporte."""
+        if not self.env.context.get('allowed_company_ids'):
+            return
+        companies = self.env.companies
+        vals = {}
+        if set(self.screen_company_ids.ids) != set(companies.ids):
+            vals['screen_company_ids'] = [(6, 0, companies.ids)]
+        if self.screen_company_id != self.env.company:
+            vals['screen_company_id'] = self.env.company.id
+        if vals:
+            self.write(vals)
+
+    def _in_screen_companies(self):
+        """El reporte en el mismo contexto de empresas que la pantalla, para
+        que PDF y Excel muestren lo mismo. Odoo rechaza el contexto si el
+        usuario ya no tiene acceso a alguna de esas empresas."""
+        stored = self.sudo().screen_company_ids.ids
+        ids = stored or self._get_companies().ids
+        active = self.sudo().screen_company_id.id
+        if active in ids:
+            ids = [active] + [i for i in ids if i != active]
+        return self.with_context(allowed_company_ids=ids)
 
     def _currency(self):
         return self._main_company().currency_id
@@ -354,6 +390,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
         """
         self.ensure_one()
         self._check_config()
+        self._store_screen_companies()
         if self._is_structured():
             groups, totals = self._pl_groups()
         elif self._is_aged():
@@ -464,6 +501,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
         """Payload común para PDF y Excel: mismos datos que la pantalla,
         aplicando también el buscador y las columnas ocultas."""
         self.ensure_one()
+        self = self._in_screen_companies()
         data = self.get_report_data()
         header = data['header']
         header['filter_text'] = self.filter_text or ''
@@ -1069,6 +1107,14 @@ class L10nArFinancialReportWizard(models.TransientModel):
             return None, fy_start - timedelta(days=1)
         return period_from, period_to  # 'period'
 
+    @staticmethod
+    def _pl_plan_of(analytics):
+        """{id de cuenta analítica: id de su plan raíz}."""
+        return {
+            analytic.id: (analytic.root_plan_id or analytic.plan_id).id
+            for analytic in analytics
+        }
+
     def _pl_compute(self):
         """Núcleo de los reportes estructurados (Estado de resultados y
         Hoja de balance).
@@ -1076,7 +1122,8 @@ class L10nArFinancialReportWizard(models.TransientModel):
         Devuelve dict con: structure, periods, line_accounts {line_id:
         {account_id}}, acc_info {account_id: (code, name)}, acc_vals
         {(account_id, pi, balance_mode): balance} y acc_an_vals
-        {(account_id, pi, analytic_id): balance}. El matcheo de prefijos se
+        {(account_id, pi, analytic_id): balance}; con analytic_id None,
+        el total de las cuentas elegidas. El matcheo de prefijos se
         hace POR compañía (en 18/19 account.account.code es
         company-dependent)."""
         self.ensure_one()
@@ -1084,6 +1131,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
         periods = self._pl_periods()
         analytics = self._pl_analytics()
         an_ids = set(analytics.ids)
+        plan_of = self._pl_plan_of(analytics)
         AML = self.env['account.move.line']
         span_from = min(p[1] for p in periods)
         span_to = max(p[2] for p in periods)
@@ -1164,15 +1212,21 @@ class L10nArFinancialReportWizard(models.TransientModel):
                         continue
                     account_id = row['account_id'][0]
                     balance = row['balance'] or 0.0
+                    distribution = [
+                        (self._pl_distribution_ids(key), pct)
+                        for key, pct in
+                        (row['analytic_distribution'] or {}).items()]
                     parts = []
-                    for key, pct in (row['analytic_distribution'] or {}).items():
-                        for analytic_id in self._pl_distribution_ids(key):
+                    for ids, pct in distribution:
+                        for analytic_id in ids:
                             if analytic_id in an_ids:
                                 parts.append(
                                     (analytic_id,
                                      balance * (pct or 0.0) / 100.0))
+                    selected = balance * selected_share(distribution, plan_of)
                     for pi in indexes:
                         acc_vals[(account_id, pi, 'period')] += balance
+                        acc_an_vals[(account_id, pi, None)] += selected
                         for analytic_id, amount in parts:
                             acc_an_vals[(account_id, pi, analytic_id)] += amount
             else:
@@ -1197,6 +1251,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
         return {
             'structure': structure,
             'periods': periods,
+            'by_analytic': bool(analytics),
             'line_accounts': line_accounts,
             'acc_info': acc_info,
             'acc_vals': acc_vals,
@@ -1224,7 +1279,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 mode = line.balance_mode or 'period'
                 sign = 1.0 if line.sign == 'debit' else -1.0
                 for key, (pi, analytic_id) in col_specs.items():
-                    if analytic_id is None:
+                    if analytic_id is None and not comp['by_analytic']:
                         raw = sum(comp['acc_vals'].get((a, pi, mode), 0.0)
                                   for a in ids)
                     else:
@@ -1303,7 +1358,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 raw_vals = {}
                 nonzero = False
                 for key, (pi, analytic_id) in col_specs.items():
-                    if analytic_id is None:
+                    if analytic_id is None and not comp['by_analytic']:
                         raw = comp['acc_vals'].get(
                             (account_id, pi, mode), 0.0)
                     else:
@@ -1363,12 +1418,15 @@ class L10nArFinancialReportWizard(models.TransientModel):
         ]
         if date_from:
             domain += [('date', '>=', date_from)]
-        if analytic_id is not None:
+        if analytic_id is not None or comp['by_analytic']:
+            # Una subcolumna, o el Total: cualquiera de las elegidas.
+            wanted = {analytic_id} if analytic_id is not None \
+                else set(self._pl_analytics().ids)
             rows = self.env['account.move.line'].search_read(
                 domain, ['analytic_distribution'])
             ids = [
                 row['id'] for row in rows
-                if any(analytic_id in self._pl_distribution_ids(key)
+                if any(wanted & set(self._pl_distribution_ids(key))
                        for key in (row['analytic_distribution'] or {}))
             ]
             domain = [('id', 'in', ids)]
