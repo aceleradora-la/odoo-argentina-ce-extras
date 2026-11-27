@@ -106,6 +106,26 @@ def top_level_ids(chains):
     }
 
 
+def selected_share(parts, plan_of):
+    """Fracción (0 a 1) de un apunte asignada a las cuentas analíticas
+    elegidas, para el Total de las subcolumnas.
+
+    Cada plan analítico reparte el apunte completo por su cuenta: si se
+    eligen cuentas de dos planes y el apunte está 100 % en cada una, cuenta
+    una sola vez. Por eso se suma dentro de cada plan y se toma el plan que
+    más cubre, sin pasar del 100 %.
+
+    :param parts: iterable de (ids de la clave de analytic_distribution, %).
+        Una clave puede combinar cuentas de varios planes.
+    :param plan_of: {id de cuenta elegida: id de su plan}
+    """
+    per_plan = {}
+    for ids, percentage in parts:
+        for plan in {plan_of[i] for i in ids if i in plan_of}:
+            per_plan[plan] = per_plan.get(plan, 0.0) + (percentage or 0.0)
+    return min(max(per_plan.values(), default=0.0), 100.0) / 100.0
+
+
 def pick_structure(candidates, company_chain):
     """Estructura por defecto para una empresa.
 
