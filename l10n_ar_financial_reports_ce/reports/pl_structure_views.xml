@@ -59,8 +59,14 @@
         <field name="view_mode">tree,form</field>
     </record>
 
-    <menuitem id="menu_pl_structure" name="Reportes Contables"
+    <!-- Sección propia: se usa si no está la de accounting_pdf_reports. -->
+    <menuitem id="menu_pl_structure_section" name="Reportes financieros"
               parent="account.menu_finance_configuration"
+              groups="account.group_account_manager" sequence="9"/>
+    <menuitem id="menu_pl_structure" name="Reportes Contables"
+              parent="menu_pl_structure_section"
               action="action_pl_structure"
-              groups="account.group_account_manager" sequence="99"/>
+              groups="account.group_account_manager" sequence="20"/>
+    <!-- Debajo de "Reportes de cuenta" cuando esa sección existe. -->
+    <function model="ir.ui.menu" name="_l10n_ar_place_report_structure_menu"/>
 </odoo>
