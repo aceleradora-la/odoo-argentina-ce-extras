@@ -6,6 +6,7 @@ from odoo.addons.l10n_ar_financial_reports_ce.reports.pl_engine import (
     evaluate_formulas,
     matching_lines,
     pick_structure,
+    selected_share,
     top_level_ids,
 )
 
@@ -85,6 +86,22 @@ class TestPlEngine(BaseCase):
                  _rule(2, 'before_fy', prefixes=['4', '5']),
                  _rule(3, 'fy', prefixes=['4', '5'])]
         self.assertEqual(matching_lines(rules, '4.01.101', 9, set()), [2, 3])
+
+    def test_total_of_the_selected_analytics(self):
+        # Elegidas: 1 y 2 (plan 10) y 3 (plan 20).
+        plan_of = {1: 10, 2: 10, 3: 20}
+        self.assertEqual(selected_share([], plan_of), 0.0)
+        self.assertEqual(selected_share([([9], 100.0)], plan_of), 0.0)
+        # Solo la parte asignada a las elegidas.
+        self.assertEqual(
+            selected_share([([1], 30.0), ([9], 70.0)], plan_of), 0.3)
+        self.assertEqual(
+            selected_share([([1], 30.0), ([2], 50.0)], plan_of), 0.8)
+        # 100 % en una cuenta de cada plan: cuenta una vez.
+        self.assertEqual(
+            selected_share([([1], 100.0), ([3], 100.0)], plan_of), 1.0)
+        # Clave que combina dos planes.
+        self.assertEqual(selected_share([([1, 3], 40.0)], plan_of), 0.4)
 
     def test_branches_are_not_walked_twice(self):
         # 1 es raíz de 5, y 5 de 38; 71 es otra raíz.

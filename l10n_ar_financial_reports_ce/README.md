@@ -22,7 +22,7 @@ Reportes contables estilo Enterprise para **Odoo 19 Community**, en pantalla
   líneas fórmula tipo `VN + CV`, con una estructura AR precargada),
   comparación con N períodos anteriores / mismo período años anteriores /
   fechas personalizadas (orden asc/desc), y subcolumnas por **cuenta
-  analítica** dentro de cada período (más el total del período completo,
+  analítica** dentro de cada período (más el total de las cuentas elegidas,
   leyendo `analytic_distribution`). Para comparaciones largas con
   analíticas, el export recomendado es Excel (el PDF apaisado puede quedar
   angosto). Nota: al mezclar compañías con monedas distintas los importes
