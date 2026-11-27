@@ -16,7 +16,7 @@ from odoo.exceptions import UserError
 from odoo.tools.misc import format_date, formatLang
 from odoo.tools.safe_eval import safe_eval
 
-from .pl_engine import evaluate_formulas, matching_lines
+from .pl_engine import evaluate_formulas, matching_lines, top_level_ids
 
 # Tipos de cuenta que NO arrastran saldo inicial de ejercicios anteriores
 # (resultados): su saldo inicial arranca en el inicio del ejercicio fiscal.
@@ -1114,7 +1114,11 @@ class L10nArFinancialReportWizard(models.TransientModel):
             return [i for i, (_l, pdf, pdt) in enumerate(periods)
                     if pdf <= day <= pdt]
 
-        for company in self._get_companies():
+        companies = self._get_companies()
+        top = top_level_ids({
+            company.id: company.sudo().parent_ids.ids
+            for company in companies})
+        for company in companies.filtered(lambda c: c.id in top):
             base = [
                 ('company_id', 'child_of', company.id),
                 ('parent_state', 'in', self._get_states()),
