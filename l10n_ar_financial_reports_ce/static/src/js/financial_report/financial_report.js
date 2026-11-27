@@ -9,7 +9,7 @@ import { useService } from "@web/core/utils/hooks";
 
 const WIZARD_MODEL = "l10n_ar.financial.report.wizard";
 const RIGHT_TYPES = ["monetary", "text_right", "percent"];
-const MENU_WIDTHS = { period: 330, comparison: 360, analytic: 260, row: 220 };
+const MENU_WIDTHS = { period: 330, comparison: 360, analytic: 260, row: 220, structure: 300 };
 
 export class ArFinancialReport extends Component {
     static template = "l10n_ar_financial_reports_ce.Report";
@@ -239,6 +239,15 @@ export class ArFinancialReport extends Component {
             return "Comparación: fechas personalizadas";
         }
         return "Comparación";
+    }
+    get structureLabel() {
+        const current = (this.header.structure_options || []).find(
+            (s) => s.id === this.header.structure_id);
+        return current ? current.name : "Reporte";
+    }
+    async setStructure(structureId) {
+        this.closeMenus();
+        await this.updateFilter("structure_id", structureId);
     }
     get accountLabel() {
         return {

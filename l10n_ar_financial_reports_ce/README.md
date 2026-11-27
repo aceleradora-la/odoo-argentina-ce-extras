@@ -35,6 +35,23 @@ sin importes. Los importes se muestran sin símbolo de moneda (se indica una
 vez en la barra) y, al comparar períodos, se puede sumar una columna de
 **variación %** contra el período anterior.
 
+### Porcentajes y estructuras por empresa
+
+- **Tipo de valor** en las líneas fórmula: *Importe*, *Porcentaje* o
+  *Número*. Como en Enterprise, un porcentaje incluye el `* 100`:
+  `GOP / ING * 100`. Si el divisor es cero, la celda queda vacía. La columna
+  de variación % no se calcula sobre líneas de porcentaje.
+- Las fórmulas pueden usar líneas que están **arriba o abajo**, así un total
+  puede encabezar su sección. Una referencia circular o un código
+  inexistente dejan la celda vacía.
+- **Empresas** en la estructura: cada empresa abre por defecto la asignada a
+  ella o a su empresa superior más cercana; si no hay, una sin empresas
+  asignadas (entre varias, la primera de la lista). Cuando la empresa tiene
+  más de una disponible, la barra del reporte permite elegir.
+- Una cuenta puede estar en dos líneas solo si usan distinto **Saldo** (por
+  ejemplo, resultado del ejercicio y no asignados en la Hoja de balance).
+  Entre líneas con el mismo saldo, la toma la primera.
+
 ## Características
 
 - Pantalla interactiva: encabezado y primera columna fijos, filas

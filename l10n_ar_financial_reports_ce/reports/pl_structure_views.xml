@@ -7,8 +7,10 @@
         <field name="model">l10n_ar.pl.structure</field>
         <field name="arch" type="xml">
             <list string="Reportes Contables">
+                <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="report_kind"/>
+                <field name="company_ids" widget="many2many_tags"/>
             </list>
         </field>
     </record>
@@ -22,6 +24,9 @@
                     <group>
                         <field name="name"/>
                         <field name="report_kind"/>
+                        <field name="company_ids" widget="many2many_tags"
+                               options="{'no_create': True}"
+                               placeholder="Todas las empresas"/>
                         <field name="active" widget="boolean_toggle"/>
                     </group>
                     <field name="line_ids">
@@ -37,6 +42,7 @@
                             <field name="account_ids" widget="many2many_tags"
                                    optional="hide" options="{'no_create': True}"/>
                             <field name="formula"/>
+                            <field name="figure_type" optional="show"/>
                             <field name="balance_mode" optional="show"/>
                             <field name="sign" optional="show"/>
                             <field name="style"/>
