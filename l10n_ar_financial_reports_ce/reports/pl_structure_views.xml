@@ -30,6 +30,7 @@
                             <field name="code"/>
                             <field name="name"/>
                             <field name="line_type"/>
+                            <field name="level" optional="show"/>
                             <field name="account_prefixes"/>
                             <field name="account_tag_ids" widget="many2many_tags"
                                    optional="show" options="{'no_create': True}"/>

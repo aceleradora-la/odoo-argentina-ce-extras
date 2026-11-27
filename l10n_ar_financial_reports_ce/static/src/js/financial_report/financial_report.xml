@@ -3,6 +3,8 @@
     <t t-name="l10n_ar_financial_reports_ce.Report" owl="1">
         <div class="o_action o_arfr_report" t-ref="root">
             <div class="o_control_panel">
+                <!-- Toolbar uniforme: cada filtro es un botón con ícono que abre
+                     un menú flotante (position:fixed, fuera del overflow). -->
                 <div class="o_control_panel_main d-flex align-items-center flex-nowrap gap-2 p-2 o_arfr_toolbar">
                     <button class="btn btn-sm btn-primary" t-on-click="exportPdf">PDF</button>
                     <button class="btn btn-sm btn-secondary" t-on-click="exportXlsx">XLSX</button>
@@ -13,90 +15,57 @@
                            placeholder="Buscar..." t-model="state.filterText"/>
 
                     <t t-if="header">
-                        <!-- Fechas -->
+                        <!-- Fecha / período -->
                         <t t-if="header.is_aged">
-                            <div class="input-group input-group-sm w-auto">
-                                <span class="input-group-text">Al</span>
-                                <input type="date" class="form-control form-control-sm"
-                                       t-att-value="header.date_at"
-                                       t-on-change="(ev) => this.onDateChange('date_at', ev)"/>
-                            </div>
-                            <select class="form-select form-select-sm w-auto"
-                                    t-on-change="(ev) => this.updateFilter('based_on', ev.target.value)">
-                                <option value="date_maturity" t-att-selected="header.based_on === 'date_maturity'">Según fecha límite</option>
-                                <option value="date" t-att-selected="header.based_on === 'date'">Según fecha de factura</option>
-                            </select>
-                            <div class="input-group input-group-sm w-auto" style="max-width: 110px;">
-                                <input type="number" min="1" class="form-control form-control-sm"
-                                       t-att-value="header.period_length"
-                                       t-on-change="onPeriodLengthChange"/>
-                                <span class="input-group-text">Días</span>
-                            </div>
-                        </t>
-                        <t t-else="">
-                            <!-- Selector de período estilo Enterprise -->
-                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle text-nowrap" type="button"
-                                    t-on-click="togglePeriodMenu">
-                                <i class="fa fa-calendar me-1"/><t t-esc="header.period_label"/>
+                            <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                    t-on-click="(ev) => this.toggleMenu('aged_date', ev)">
+                                <i class="fa fa-calendar me-1"/><t t-esc="agedDateLabel"/>
+                            </button>
+                            <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                    t-on-click="(ev) => this.toggleMenu('aging', ev)">
+                                <i class="fa fa-hourglass-half me-1"/><t t-esc="agingLabel"/>
                             </button>
                         </t>
-                        <!-- Cuentas (solo libro mayor de la empresa) -->
-                        <select class="form-select form-select-sm w-auto"
+                        <button t-else="" class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                t-on-click="(ev) => this.toggleMenu('period', ev)">
+                            <i class="fa fa-calendar me-1"/><t t-esc="header.period_label"/>
+                        </button>
+                        <!-- Comparación (reportes estructurados) -->
+                        <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                t-if="header.is_structured"
+                                t-on-click="(ev) => this.toggleMenu('comparison', ev)">
+                            <i class="fa fa-percent me-1"/><t t-esc="comparisonLabel"/>
+                        </button>
+                        <!-- Cuentas (libro mayor de la empresa) -->
+                        <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
                                 t-if="header.report_type === 'partner_ledger'"
-                                t-on-change="(ev) => this.updateFilter('account_type_filter', ev.target.value)">
-                            <option value="both" t-att-selected="header.account_type_filter === 'both'">Cuenta: Contactos comerciales</option>
-                            <option value="receivable" t-att-selected="header.account_type_filter === 'receivable'">Cuenta: Por cobrar</option>
-                            <option value="payable" t-att-selected="header.account_type_filter === 'payable'">Cuenta: Por pagar</option>
-                        </select>
-                        <!-- Reportes estructurados: comparación / orden / analíticas -->
-                        <t t-if="header.is_structured">
-                            <select class="form-select form-select-sm w-auto"
-                                    t-on-change="(ev) => this.updateFilter('comparison_mode', ev.target.value)">
-                                <option value="none" t-att-selected="header.comparison_mode === 'none'">Sin comparación</option>
-                                <option value="previous_period" t-att-selected="header.comparison_mode === 'previous_period'">Períodos anteriores</option>
-                                <option value="same_last_year" t-att-selected="header.comparison_mode === 'same_last_year'">Mismo período años anteriores</option>
-                                <option value="custom" t-att-selected="header.comparison_mode === 'custom'">Fechas personalizadas</option>
-                            </select>
-                            <div class="input-group input-group-sm w-auto" style="max-width: 130px;"
-                                 t-if="header.comparison_mode === 'previous_period' || header.comparison_mode === 'same_last_year'">
-                                <input type="number" min="0" class="form-control form-control-sm"
-                                       t-att-value="header.comparison_periods"
-                                       t-on-change="onComparisonPeriodsChange"/>
-                                <span class="input-group-text">Períodos</span>
-                            </div>
-                            <select class="form-select form-select-sm w-auto"
-                                    t-if="header.comparison_mode !== 'none'"
-                                    t-on-change="(ev) => this.updateFilter('period_order', ev.target.value)">
-                                <option value="desc" t-att-selected="header.period_order === 'desc'">Descendente</option>
-                                <option value="asc" t-att-selected="header.period_order === 'asc'">Ascendente</option>
-                            </select>
-                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
-                                    t-if="header.report_type === 'profit_loss' and header.analytic_options.length"
-                                    t-on-click="toggleAnalyticMenu">
-                                Analítica<t t-if="header.analytic_ids.length"> (<t t-esc="header.analytic_ids.length"/>)</t>
-                            </button>
-                        </t>
-                        <!-- Conciliación (solo libro mayor de la empresa) -->
-                        <select class="form-select form-select-sm w-auto"
-                                t-if="header.report_type === 'partner_ledger'"
-                                t-on-change="(ev) => this.updateFilter('unreconciled_only', ev.target.value === 'unreconciled')">
-                            <option value="all" t-att-selected="!header.unreconciled_only">Todos los apuntes</option>
-                            <option value="unreconciled" t-att-selected="header.unreconciled_only">Sin conciliar</option>
-                        </select>
-                        <!-- Asientos -->
-                        <select class="form-select form-select-sm w-auto"
-                                t-on-change="(ev) => this.updateFilter('target_move', ev.target.value)">
-                            <option value="posted" t-att-selected="header.target_move === 'posted'">Asientos registrados</option>
-                            <option value="all" t-att-selected="header.target_move === 'all'">Todos los asientos</option>
-                        </select>
-                        <!-- Columnas: menú propio con position:fixed porque la
-                             toolbar tiene overflow-x y recortaría un dropdown. -->
-                        <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button"
-                                t-on-click="toggleColumnsMenu">Columnas</button>
+                                t-on-click="(ev) => this.toggleMenu('account', ev)">
+                            <i class="fa fa-user me-1"/><t t-esc="accountLabel"/>
+                        </button>
+                        <!-- Analítica (estado de resultados) -->
+                        <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                t-if="header.report_type === 'profit_loss' and header.analytic_options.length"
+                                t-on-click="(ev) => this.toggleMenu('analytic', ev)">
+                            <i class="fa fa-tags me-1"/>Analítica<t t-if="header.analytic_ids.length"> (<t t-esc="header.analytic_ids.length"/>)</t>
+                        </button>
+                        <!-- Opciones: asientos, conciliación, detalle de export -->
+                        <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                t-on-click="(ev) => this.toggleMenu('options', ev)">
+                            <i class="fa fa-sliders me-1"/><t t-esc="optionsLabel"/>
+                        </button>
+                        <!-- Moneda de los importes (sin símbolo en cada celda) -->
+                        <span class="o_arfr_currency text-nowrap" t-if="header.is_structured"
+                              t-att-title="'Importes en ' + header.currency_name">
+                            En <t t-esc="header.currency_symbol"/>
+                        </span>
+                        <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                t-on-click="(ev) => this.toggleMenu('columns', ev)">
+                            <i class="fa fa-columns me-1"/>Columnas
+                        </button>
                         <div class="btn-group" role="group">
-                            <button class="btn btn-sm btn-outline-secondary" title="Desplegar todo"
+                            <button class="btn btn-sm btn-light o_arfr_tb_btn" title="Desplegar todo"
                                     t-on-click="expandAll"><i class="fa fa-angle-double-down"/></button>
-                            <button class="btn btn-sm btn-outline-secondary" title="Plegar todo"
+                            <button class="btn btn-sm btn-light o_arfr_tb_btn" title="Plegar todo"
                                     t-on-click="collapseAll"><i class="fa fa-angle-double-up"/></button>
                         </div>
                     </t>
@@ -108,7 +77,7 @@
                 <div t-att-class="'o_arfr_progress' + (state.loading ? ' o_arfr_progress_on' : '')"/>
             </div>
 
-            <div class="o_content">
+            <div class="o_content" t-on-scroll="onContentScroll">
                 <t t-if="state.error"><div class="alert alert-danger m-3" t-esc="state.error"/></t>
                 <!-- Carga inicial: todavía no hay nada que mostrar. -->
                 <t t-elif="!state.data">
@@ -138,15 +107,20 @@
                         </thead>
                         <tbody>
                             <t t-foreach="filteredGroups" t-as="g" t-key="g.key">
-                                <tr t-att-class="'o_arfr_group_row' + (g.style === 'total' ? ' o_arfr_row_total' : '')"
+                                <tr t-att-class="groupRowClass(g)"
                                     t-on-click="() => this.toggleGroup(g.key)">
                                     <td class="o_arfr_col_name" t-att-title="g.name">
-                                        <div class="o_arfr_name">
+                                        <div class="o_arfr_name" t-att-style="groupIndent(g)">
                                             <i t-if="g.has_lines !== false"
                                                t-att-class="'fa fa-fw me-1 text-muted ' + (state.expanded[g.key] ? 'fa-caret-down' : 'fa-caret-right')"/>
                                             <span t-else="" class="fa fa-fw me-1"/>
                                             <span class="o_arfr_name_text"><t t-esc="g.name"/></span>
                                             <i class="fa fa-spinner fa-spin ms-2 text-muted" t-if="state.loadingGroups[g.key]"/>
+                                            <a href="#" class="o_arfr_row_menu_btn" title="Acciones"
+                                               t-if="rowMenuItems(g, null).length"
+                                               t-on-click.stop.prevent="(ev) => this.openRowMenu(g, null, ev)">
+                                                <i class="fa fa-ellipsis-v"/>
+                                            </a>
                                         </div>
                                     </td>
                                     <t t-foreach="visibleColumns" t-as="col" t-key="col.key">
@@ -164,7 +138,7 @@
                                         <td class="o_arfr_col_name"
                                             t-att-class="ln.is_initial ? 'fst-italic' : ''"
                                             t-att-title="ln.name">
-                                            <div class="o_arfr_name ps-4">
+                                            <div class="o_arfr_name" t-att-style="lineIndent(g)">
                                                 <span class="o_arfr_name_text">
                                                     <a href="#" t-if="ln.move_id" title="Abrir asiento"
                                                        t-on-click.prevent="() => this.openMove(ln)">
@@ -172,6 +146,11 @@
                                                     </a>
                                                     <t t-else="" t-esc="ln.name"/>
                                                 </span>
+                                                <a href="#" class="o_arfr_row_menu_btn" title="Acciones"
+                                                   t-if="rowMenuItems(g, ln).length"
+                                                   t-on-click.stop.prevent="(ev) => this.openRowMenu(g, ln, ev)">
+                                                    <i class="fa fa-ellipsis-v"/>
+                                                </a>
                                             </div>
                                         </td>
                                         <t t-foreach="visibleColumns" t-as="col" t-key="col.key">
@@ -181,6 +160,18 @@
                                                 t-on-click="(ev) => this.onLineCellClick(g, ln, col, ev)">
                                                 <t t-esc="cell.display or ''"/>
                                             </td>
+                                        </t>
+                                    </tr>
+                                    <!-- Subtotal al pie del detalle, como Enterprise. -->
+                                    <tr t-if="showSubtotal(g)" class="o_arfr_subtotal_row">
+                                        <td class="o_arfr_col_name" t-att-title="'Total ' + g.name">
+                                            <div class="o_arfr_name" t-att-style="lineIndent(g)">
+                                                <span class="o_arfr_name_text">Total <t t-esc="g.name"/></span>
+                                            </div>
+                                        </td>
+                                        <t t-foreach="visibleColumns" t-as="col" t-key="col.key">
+                                            <t t-set="cell" t-value="getCell(g, col)"/>
+                                            <td t-att-class="cellClass(col, cell)"><t t-esc="cell.display or ''"/></td>
                                         </t>
                                     </tr>
                                 </t>
@@ -199,14 +190,213 @@
                 </div>
             </div>
 
-            <!-- Menú de columnas flotante (fuera del contenedor con overflow). -->
-            <t t-if="state.showColumnsMenu and header">
-                <div class="o_arfr_menu_backdrop" t-on-click="closeColumnsMenu"/>
-                <ul class="dropdown-menu show p-2 o_arfr_columns_menu"
-                    t-attf-style="top: {{state.menuPos.top}}px; left: {{state.menuPos.left}}px;">
+            <!-- ================= Menús flotantes ================= -->
+            <t t-if="state.openMenu and header">
+                <div class="o_arfr_menu_backdrop" t-on-click="closeMenus"/>
+                <t t-set="menuStyle" t-value="'top: ' + state.menuPos.top + 'px; left: ' + state.menuPos.left + 'px;'"/>
+
+                <!-- Período: Mes / Trimestre / Año / Personalizado -->
+                <div t-if="state.openMenu === 'period'"
+                     class="dropdown-menu show p-2 o_arfr_columns_menu o_arfr_period_menu"
+                     t-att-style="menuStyle">
+                    <t t-foreach="periodRows" t-as="prow" t-key="prow.name">
+                        <div class="d-flex align-items-center justify-content-between o_arfr_period_row py-1">
+                            <a href="#" class="text-decoration-none o_arfr_period_name"
+                               t-att-class="isActiveRange(prow.range) ? 'fw-bold' : ''"
+                               t-on-click.prevent="() => this.selectPeriod(prow.range)">
+                                <i t-att-class="checkIcon(isActiveRange(prow.range))"/>
+                                <t t-esc="prow.name"/>
+                            </a>
+                            <span class="d-flex align-items-center">
+                                <a href="#" class="px-2 text-secondary"
+                                   t-on-click.prevent="() => this.shiftAnchor(-prow.step)">
+                                    <i class="fa fa-chevron-left"/>
+                                </a>
+                                <a href="#" class="text-decoration-none o_arfr_period_label text-center"
+                                   t-on-click.prevent="() => this.selectPeriod(prow.range)">
+                                    <t t-esc="prow.range.label"/>
+                                </a>
+                                <a href="#" class="px-2 text-secondary"
+                                   t-on-click.prevent="() => this.shiftAnchor(prow.step)">
+                                    <i class="fa fa-chevron-right"/>
+                                </a>
+                            </span>
+                        </div>
+                    </t>
+                    <hr class="dropdown-divider"/>
+                    <a href="#" class="text-decoration-none d-block py-1 o_arfr_period_name"
+                       t-att-class="isCustomPeriod ? 'fw-bold' : ''"
+                       t-on-click.prevent="toggleCustomDates">
+                        <i t-att-class="checkIcon(isCustomPeriod)"/>
+                        Fechas personalizadas
+                    </a>
+                    <div t-if="state.showCustomDates" class="pt-2">
+                        <div class="input-group input-group-sm mb-1">
+                            <span class="input-group-text" style="width: 60px;">Desde</span>
+                            <input type="date" class="form-control form-control-sm"
+                                   t-model="state.customFrom"/>
+                        </div>
+                        <div class="input-group input-group-sm mb-2">
+                            <span class="input-group-text" style="width: 60px;">Hasta</span>
+                            <input type="date" class="form-control form-control-sm"
+                                   t-model="state.customTo"/>
+                        </div>
+                        <button class="btn btn-sm btn-primary w-100"
+                                t-on-click="applyCustomDates">Aplicar</button>
+                    </div>
+                </div>
+
+                <!-- Comparación -->
+                <div t-if="state.openMenu === 'comparison'"
+                     class="dropdown-menu show p-2 o_arfr_columns_menu o_arfr_wide_menu"
+                     t-att-style="menuStyle">
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.setComparison('none')">
+                        <i t-att-class="checkIcon(header.comparison_mode === 'none')"/>Sin comparación
+                    </a>
+                    <div class="d-flex align-items-center justify-content-between">
+                        <a href="#" class="dropdown-item flex-grow-1"
+                           t-on-click.prevent="() => this.setComparison('previous_period')">
+                            <i t-att-class="checkIcon(header.comparison_mode === 'previous_period')"/>Períodos anteriores
+                        </a>
+                        <input type="number" min="1" class="form-control form-control-sm o_arfr_num_input"
+                               t-if="header.comparison_mode === 'previous_period'"
+                               t-att-value="header.comparison_periods"
+                               t-on-change="onComparisonPeriodsChange"/>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between">
+                        <a href="#" class="dropdown-item flex-grow-1"
+                           t-on-click.prevent="() => this.setComparison('same_last_year')">
+                            <i t-att-class="checkIcon(header.comparison_mode === 'same_last_year')"/>Mismo período años anteriores
+                        </a>
+                        <input type="number" min="1" class="form-control form-control-sm o_arfr_num_input"
+                               t-if="header.comparison_mode === 'same_last_year'"
+                               t-att-value="header.comparison_periods"
+                               t-on-change="onComparisonPeriodsChange"/>
+                    </div>
+                    <div class="dropdown-item-text">
+                        <div class="mb-1">
+                            <i t-att-class="checkIcon(header.comparison_mode === 'custom')"/>Fechas personalizadas
+                        </div>
+                        <div class="ps-4">
+                            <div class="d-flex gap-1 mb-1">
+                                <input type="date" class="form-control form-control-sm"
+                                       t-model="state.cmpFrom"/>
+                                <input type="date" class="form-control form-control-sm"
+                                       t-model="state.cmpTo"/>
+                            </div>
+                            <button class="btn btn-sm btn-primary w-100"
+                                    t-att-disabled="!state.cmpFrom or !state.cmpTo"
+                                    t-on-click="applyComparisonDates">Aplicar fechas</button>
+                        </div>
+                    </div>
+                    <t t-if="header.comparison_mode !== 'none'">
+                        <hr class="dropdown-divider"/>
+                        <div class="dropdown-item-text d-flex align-items-center justify-content-between">
+                            <span>Orden del período</span>
+                            <select class="form-select form-select-sm w-auto"
+                                    t-on-change="(ev) => this.updateFilter('period_order', ev.target.value)">
+                                <option value="desc" t-att-selected="header.period_order === 'desc'">Descendente</option>
+                                <option value="asc" t-att-selected="header.period_order === 'asc'">Ascendente</option>
+                            </select>
+                        </div>
+                        <div class="dropdown-item form-check mb-0">
+                            <input type="checkbox" class="form-check-input" id="arfr_show_variation"
+                                   t-att-checked="header.show_variation"
+                                   t-on-change="(ev) => this.updateFilter('show_variation', ev.target.checked)"/>
+                            <label class="form-check-label" for="arfr_show_variation">Mostrar variación %</label>
+                        </div>
+                    </t>
+                </div>
+
+                <!-- Cuentas del libro mayor de la empresa -->
+                <div t-if="state.openMenu === 'account'"
+                     class="dropdown-menu show p-2 o_arfr_columns_menu"
+                     t-att-style="menuStyle">
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.updateFilter('account_type_filter', 'both')">
+                        <i t-att-class="checkIcon(header.account_type_filter === 'both')"/>Contactos comerciales
+                    </a>
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.updateFilter('account_type_filter', 'receivable')">
+                        <i t-att-class="checkIcon(header.account_type_filter === 'receivable')"/>Por cobrar
+                    </a>
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.updateFilter('account_type_filter', 'payable')">
+                        <i t-att-class="checkIcon(header.account_type_filter === 'payable')"/>Por pagar
+                    </a>
+                </div>
+
+                <!-- Opciones -->
+                <div t-if="state.openMenu === 'options'"
+                     class="dropdown-menu show p-2 o_arfr_columns_menu"
+                     t-att-style="menuStyle">
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.updateFilter('target_move', 'posted')">
+                        <i t-att-class="checkIcon(header.target_move === 'posted')"/>Asientos registrados
+                    </a>
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.updateFilter('target_move', 'all')">
+                        <i t-att-class="checkIcon(header.target_move === 'all')"/>Todos los asientos
+                    </a>
+                    <hr class="dropdown-divider"/>
+                    <div class="dropdown-item form-check mb-0"
+                         t-if="header.report_type === 'partner_ledger'">
+                        <input type="checkbox" class="form-check-input" id="arfr_unreconciled"
+                               t-att-checked="header.unreconciled_only"
+                               t-on-change="(ev) => this.updateFilter('unreconciled_only', ev.target.checked)"/>
+                        <label class="form-check-label" for="arfr_unreconciled">Solo sin conciliar</label>
+                    </div>
+                    <div class="dropdown-item form-check mb-0">
+                        <input type="checkbox" class="form-check-input" id="arfr_show_details"
+                               t-att-checked="header.show_details"
+                               t-on-change="(ev) => this.updateFilter('show_details', ev.target.checked)"/>
+                        <label class="form-check-label" for="arfr_show_details">Detalle en PDF/Excel</label>
+                    </div>
+                </div>
+
+                <!-- Fecha de corte (vencidas) -->
+                <div t-if="state.openMenu === 'aged_date'"
+                     class="dropdown-menu show p-2 o_arfr_columns_menu"
+                     t-att-style="menuStyle">
+                    <div class="input-group input-group-sm mb-2">
+                        <span class="input-group-text">Al</span>
+                        <input type="date" class="form-control form-control-sm"
+                               t-model="state.agedDate"/>
+                    </div>
+                    <button class="btn btn-sm btn-primary w-100"
+                            t-att-disabled="!state.agedDate"
+                            t-on-click="applyAgedDate">Aplicar</button>
+                </div>
+
+                <!-- Antigüedad (vencidas) -->
+                <div t-if="state.openMenu === 'aging'"
+                     class="dropdown-menu show p-2 o_arfr_columns_menu"
+                     t-att-style="menuStyle">
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.updateFilter('based_on', 'date_maturity')">
+                        <i t-att-class="checkIcon(header.based_on === 'date_maturity')"/>Según fecha límite
+                    </a>
+                    <a href="#" class="dropdown-item"
+                       t-on-click.prevent="() => this.updateFilter('based_on', 'date')">
+                        <i t-att-class="checkIcon(header.based_on === 'date')"/>Según fecha de factura
+                    </a>
+                    <hr class="dropdown-divider"/>
+                    <div class="dropdown-item-text d-flex align-items-center justify-content-between">
+                        <span>Días por tramo</span>
+                        <input type="number" min="1" class="form-control form-control-sm o_arfr_num_input"
+                               t-att-value="header.period_length"
+                               t-on-change="onPeriodLengthChange"/>
+                    </div>
+                </div>
+
+                <!-- Columnas -->
+                <ul t-if="state.openMenu === 'columns'"
+                    class="dropdown-menu show p-2 o_arfr_columns_menu"
+                    t-att-style="menuStyle">
                     <li><a class="dropdown-item" href="#" t-on-click.prevent="showAllColumns">Mostrar todas</a></li>
                     <li><hr class="dropdown-divider"/></li>
-                    <!-- Estado de resultados: ocultar por período completo -->
+                    <!-- Reportes estructurados: ocultar por período completo -->
                     <t t-if="isPl">
                         <t t-foreach="columnMenuGroups" t-as="cmg" t-key="cmg_index">
                             <li>
@@ -237,76 +427,12 @@
                             </li>
                         </t>
                     </t>
-                    <li><hr class="dropdown-divider"/></li>
-                    <li>
-                        <div class="dropdown-item form-check mb-0">
-                            <input type="checkbox" class="form-check-input" id="arfr_show_details"
-                                   t-att-checked="header.show_details"
-                                   t-on-change="(ev) => this.updateFilter('show_details', ev.target.checked)"/>
-                            <label class="form-check-label" for="arfr_show_details">Detalle en PDF/Excel</label>
-                        </div>
-                    </li>
                 </ul>
-            </t>
 
-            <!-- Selector de período flotante (Mes / Trimestre / Año / Personalizado). -->
-            <t t-if="state.showPeriodMenu and header">
-                <div class="o_arfr_menu_backdrop" t-on-click="closeColumnsMenu"/>
-                <div class="dropdown-menu show p-2 o_arfr_columns_menu o_arfr_period_menu"
-                     t-attf-style="top: {{state.menuPos.top}}px; left: {{state.menuPos.left}}px;">
-                    <t t-foreach="periodRows" t-as="prow" t-key="prow.name">
-                        <div class="d-flex align-items-center justify-content-between o_arfr_period_row py-1">
-                            <a href="#" class="text-decoration-none o_arfr_period_name"
-                               t-att-class="isActiveRange(prow.range) ? 'fw-bold' : ''"
-                               t-on-click.prevent="() => this.selectPeriod(prow.range)">
-                                <i class="fa fa-check me-1" t-if="isActiveRange(prow.range)"/>
-                                <t t-esc="prow.name"/>
-                            </a>
-                            <span class="d-flex align-items-center">
-                                <a href="#" class="px-2 text-secondary"
-                                   t-on-click.prevent="() => this.shiftAnchor(-prow.step)">
-                                    <i class="fa fa-chevron-left"/>
-                                </a>
-                                <a href="#" class="text-decoration-none o_arfr_period_label text-center"
-                                   t-on-click.prevent="() => this.selectPeriod(prow.range)">
-                                    <t t-esc="prow.range.label"/>
-                                </a>
-                                <a href="#" class="px-2 text-secondary"
-                                   t-on-click.prevent="() => this.shiftAnchor(prow.step)">
-                                    <i class="fa fa-chevron-right"/>
-                                </a>
-                            </span>
-                        </div>
-                    </t>
-                    <hr class="dropdown-divider"/>
-                    <a href="#" class="text-decoration-none d-block py-1 o_arfr_period_name"
-                       t-att-class="isCustomPeriod ? 'fw-bold' : ''"
-                       t-on-click.prevent="toggleCustomDates">
-                        <i class="fa fa-check me-1" t-if="isCustomPeriod"/>
-                        Fechas personalizadas
-                    </a>
-                    <div t-if="state.showCustomDates" class="pt-2">
-                        <div class="input-group input-group-sm mb-1">
-                            <span class="input-group-text" style="width: 60px;">Desde</span>
-                            <input type="date" class="form-control form-control-sm"
-                                   t-model="state.customFrom"/>
-                        </div>
-                        <div class="input-group input-group-sm mb-2">
-                            <span class="input-group-text" style="width: 60px;">Hasta</span>
-                            <input type="date" class="form-control form-control-sm"
-                                   t-model="state.customTo"/>
-                        </div>
-                        <button class="btn btn-sm btn-primary w-100"
-                                t-on-click="applyCustomDates">Aplicar</button>
-                    </div>
-                </div>
-            </t>
-
-            <!-- Menú de analíticas flotante (Estado de resultados). -->
-            <t t-if="state.showAnalyticMenu and header">
-                <div class="o_arfr_menu_backdrop" t-on-click="closeColumnsMenu"/>
-                <ul class="dropdown-menu show p-2 o_arfr_columns_menu"
-                    t-attf-style="top: {{state.menuPos.top}}px; left: {{state.menuPos.left}}px;">
+                <!-- Analítica (estado de resultados) -->
+                <ul t-if="state.openMenu === 'analytic'"
+                    class="dropdown-menu show p-2 o_arfr_columns_menu"
+                    t-att-style="menuStyle">
                     <li class="dropdown-header">Subcolumnas por cuenta analítica</li>
                     <li class="px-2 pb-1">
                         <input type="text" class="form-control form-control-sm"
@@ -356,6 +482,18 @@
                         </button>
                     </li>
                 </ul>
+
+                <!-- Acciones de fila (⋮) -->
+                <div t-if="state.openMenu === 'row'"
+                     class="dropdown-menu show p-1 o_arfr_columns_menu"
+                     t-att-style="menuStyle">
+                    <t t-foreach="state.rowMenuItems" t-as="item" t-key="item.id">
+                        <a href="#" class="dropdown-item"
+                           t-on-click.prevent="() => this.onRowMenuItem(item.id)">
+                            <i t-att-class="'fa fa-fw me-2 ' + item.icon"/><t t-esc="item.label"/>
+                        </a>
+                    </t>
+                </div>
             </t>
         </div>
     </t>
