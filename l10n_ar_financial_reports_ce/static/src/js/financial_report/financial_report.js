@@ -4,16 +4,37 @@
 // devuelve action_generate() del wizard.
 
 import { registry } from "@web/core/registry";
-import { Component, useState, onWillStart, onMounted, onPatched, useRef } from "@odoo/owl";
+import {
+    Component, useState, onWillStart, onMounted, onPatched, onWillUnmount, useRef,
+} from "@odoo/owl";
 import { useService } from "@web/core/utils/hooks";
 
 const WIZARD_MODEL = "l10n_ar.financial.report.wizard";
 const RIGHT_TYPES = ["monetary", "text_right", "percent"];
+// Lo que se estaba viendo, por pestaña del navegador. Sirve para volver desde
+// el detalle: Odoo puede reabrir la pantalla sin ningún parámetro (cuando
+// reconstruye la ruta de navegación a partir de la dirección).
+const VIEW_KEY = "arfr_view";
+const TITLE_KEY = "arfr_title";
+
+function readSavedView() {
+    try {
+        return JSON.parse(window.sessionStorage.getItem(VIEW_KEY)) || {};
+    } catch {
+        return {};
+    }
+}
+
 const MENU_WIDTHS = { period: 330, comparison: 360, analytic: 260, row: 220, structure: 300 };
 
 export class ArFinancialReport extends Component {
     static template = "l10n_ar_financial_reports_ce.Report";
     static props = ["*"];
+    // Nombre en la ruta de navegación antes de que cargue la pantalla; sin
+    // esto Odoo muestra "Sin nombre".
+    static get displayName() {
+        return window.sessionStorage.getItem(TITLE_KEY) || "Reporte contable";
+    }
 
     setup() {
         this.orm = useService("orm");
@@ -28,10 +49,19 @@ export class ArFinancialReport extends Component {
         // Al recargar (F5, cambio de compañía) los params del action se
         // pierden y el wizard transient puede haber sido aspirado: se
         // restaura o se crea uno nuevo con get_or_create_report_data.
+        // Desde un menú llega un wizard nuevo (reporte con sus defaults);
+        // sin parámetros se retoma el que se estaba viendo.
         const params = (this.props.action && this.props.action.params) || {};
-        this.wizardId = params.wizard_id || null;
+        const saved = readSavedView();
         this.reportType = params.report_type ||
             window.sessionStorage.getItem("arfr_report_type") || null;
+        const sameType = !params.report_type ||
+            params.report_type === saved.reportType;
+        this.wizardId = params.wizard_id ||
+            (sameType && saved.wizardId) || null;
+        this.restoreView =
+            this.wizardId && saved.wizardId === this.wizardId ? saved : null;
+        this.scrollTop = (this.restoreView && this.restoreView.scrollTop) || 0;
         this.state = useState({
             data: null,
             loading: true,
@@ -57,9 +87,19 @@ export class ArFinancialReport extends Component {
             pendingAnalyticIds: [],
             menuPos: { top: 0, left: 0 },
         });
+        onMounted(() => {
+            const content = this._contentEl();
+            if (content && this.restoreView) {
+                content.scrollTop = this.scrollTop;
+            }
+            this._saveView();
+        });
+        onPatched(() => this._saveView());
+        onWillUnmount(() => this._saveView());
         onWillStart(async () => {
             try {
                 await this._loadInitial();
+                await this._restoreViewState();
             } catch (error) {
                 this.state.error = this._errorMessage(error);
             } finally {
@@ -69,10 +109,66 @@ export class ArFinancialReport extends Component {
     }
 
     async _loadInitial() {
-        const data = await this.orm.call(
+        const load = (wizardId) => this.orm.call(
             WIZARD_MODEL, "get_or_create_report_data", [],
-            { wizard_id: this.wizardId, report_type: this.reportType });
+            { wizard_id: wizardId, report_type: this.reportType });
+        let data;
+        try {
+            data = await load(this.wizardId);
+        } catch (error) {
+            if (!this.wizardId) {
+                throw error;
+            }
+            // El reporte guardado ya no se puede usar (ej. otro usuario).
+            this.restoreView = null;
+            data = await load(null);
+        }
         this._setData(data);
+    }
+
+    // --- lo que se estaba viendo ----------------------------------------
+    /** Buscador, columnas ocultas y filas desplegadas. Los filtros (fechas,
+     *  comparación, estructura...) ya viven en el wizard. */
+    async _restoreViewState() {
+        const saved = this.restoreView;
+        if (!saved || saved.wizardId !== this.wizardId) {
+            // El wizard guardado ya no existe: se creó uno con defaults.
+            this.restoreView = null;
+            return;
+        }
+        this.state.filterText = saved.filterText || "";
+        this.state.hiddenCols = { ...(saved.hiddenCols || {}) };
+        const present = new Set(this.groups.map((g) => g.key));
+        const keys = (saved.expanded || []).filter((k) => present.has(k));
+        if (keys.length) {
+            this.state.lines = await this._callWizard("get_group_lines", [keys]);
+            this.state.expanded = Object.fromEntries(keys.map((k) => [k, true]));
+        }
+    }
+
+    _contentEl() {
+        const root = this.rootRef.el;
+        return root && root.querySelector(".o_content");
+    }
+
+    _saveView() {
+        if (!this.state.data) {
+            return;
+        }
+        const content = this._contentEl();
+        if (content && content.isConnected !== false) {
+            this.scrollTop = content.scrollTop || 0;
+        }
+        const keys = this.groups.map((g) => g.key)
+            .filter((k) => this.state.expanded[k]);
+        window.sessionStorage.setItem(VIEW_KEY, JSON.stringify({
+            wizardId: this.wizardId,
+            reportType: this.reportType,
+            filterText: this.state.filterText,
+            hiddenCols: { ...this.state.hiddenCols },
+            expanded: keys,
+            scrollTop: this.scrollTop,
+        }));
     }
 
     _setData(data) {
@@ -82,6 +178,13 @@ export class ArFinancialReport extends Component {
         }
         this.reportType = data.header.report_type;
         window.sessionStorage.setItem("arfr_report_type", this.reportType);
+        if (data.header.title) {
+            window.sessionStorage.setItem(TITLE_KEY, data.header.title);
+            const config = this.env && this.env.config;
+            if (config && config.setDisplayName) {
+                config.setDisplayName(data.header.title);
+            }
+        }
     }
 
     _errorMessage(error) {
@@ -543,6 +646,7 @@ export class ArFinancialReport extends Component {
         this.openGroupCell(g, col, ln.line_key);
     }
     async openGroupCell(g, col, lineKey = null) {
+        this._saveView();
         try {
             const action = await this._callWizard(
                 "action_open_cell", [g.key, col.key, lineKey]);

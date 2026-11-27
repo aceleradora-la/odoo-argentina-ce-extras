@@ -322,6 +322,13 @@
                                    t-on-change="(ev) => this.updateFilter('show_variation', ev.target.checked)"/>
                             <label class="form-check-label" for="arfr_show_variation">Mostrar variación %</label>
                         </div>
+                        <div class="dropdown-item form-check mb-0"
+                             t-if="header.report_type === 'profit_loss' and header.comparison_mode === 'previous_period'">
+                            <input type="checkbox" class="form-check-input" id="arfr_show_period_total"
+                                   t-att-checked="header.show_period_total"
+                                   t-on-change="(ev) => this.updateFilter('show_period_total', ev.target.checked)"/>
+                            <label class="form-check-label" for="arfr_show_period_total">Total de los períodos</label>
+                        </div>
                     </t>
                 </div>
 
@@ -362,6 +369,13 @@
                                t-att-checked="header.unreconciled_only"
                                t-on-change="(ev) => this.updateFilter('unreconciled_only', ev.target.checked)"/>
                         <label class="form-check-label" for="arfr_unreconciled">Solo sin conciliar</label>
+                    </div>
+                    <div class="dropdown-item form-check mb-0"
+                         t-if="header.has_percent_base">
+                        <input type="checkbox" class="form-check-input" id="arfr_show_percent_base"
+                               t-att-checked="header.show_percent_base"
+                               t-on-change="(ev) => this.updateFilter('show_percent_base', ev.target.checked)"/>
+                        <label class="form-check-label" for="arfr_show_percent_base">% sobre ventas</label>
                     </div>
                     <div class="dropdown-item form-check mb-0">
                         <input type="checkbox" class="form-check-input" id="arfr_show_details"

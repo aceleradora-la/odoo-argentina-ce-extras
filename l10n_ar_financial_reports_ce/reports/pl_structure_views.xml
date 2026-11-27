@@ -27,6 +27,9 @@
                         <field name="company_ids" widget="many2many_tags"
                                options="{'no_create': True}"
                                placeholder="Todas las empresas"/>
+                        <field name="percent_base_code"
+                               invisible="report_kind != 'profit_loss'"
+                               placeholder="Ej. VN"/>
                         <field name="active" widget="boolean_toggle"/>
                     </group>
                     <field name="line_ids">
