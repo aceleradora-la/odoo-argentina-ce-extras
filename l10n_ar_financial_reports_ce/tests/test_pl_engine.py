@@ -3,6 +3,10 @@ from odoo.tests.common import BaseCase, tagged
 from odoo.tools.safe_eval import safe_eval
 
 from odoo.addons.l10n_ar_financial_reports_ce.reports.pl_engine import (
+    AR_PREFIXES,
+    ar_prefix_updates,
+    share_of_base,
+    total_specs,
     evaluate_formulas,
     matching_lines,
     pick_structure,
@@ -86,6 +90,26 @@ class TestPlEngine(BaseCase):
                  _rule(2, 'before_fy', prefixes=['4', '5']),
                  _rule(3, 'fy', prefixes=['4', '5'])]
         self.assertEqual(matching_lines(rules, '4.01.101', 9, set()), [2, 3])
+
+    def test_total_columns(self):
+        self.assertEqual(total_specs(3, []), {'pt': ['p0', 'p1', 'p2']})
+        self.assertEqual(total_specs(2, [7]), {
+            'pt_a7': ['p0_a7', 'p1_a7'], 'pt_t': ['p0_t', 'p1_t']})
+
+    def test_share_of_base(self):
+        self.assertEqual(share_of_base(-250.0, 1000.0), -25.0)
+        self.assertEqual(share_of_base(1000.0, 1000.0), 100.0)
+        self.assertEqual(share_of_base(0.0, 1000.0), 0.0)
+        self.assertIsNone(share_of_base(10.0, 0.0))
+        self.assertIsNone(share_of_base(None, 1000.0))
+
+    def test_default_structure_is_fixed_only_if_untouched(self):
+        old = {code: pair[0] for code, pair in AR_PREFIXES.items()}
+        self.assertEqual(ar_prefix_updates(old), {
+            'CV': '5.1', 'GC': '5.2', 'GA': '5.3',
+            'OG': '5.4,5.5', 'RF': '5.6'})
+        self.assertEqual(ar_prefix_updates(dict(old, VN='4.01')), {})
+        self.assertEqual(ar_prefix_updates({'VN': '4.1'}), {})
 
     def test_total_of_the_selected_analytics(self):
         # Elegidas: 1 y 2 (plan 10) y 3 (plan 20).

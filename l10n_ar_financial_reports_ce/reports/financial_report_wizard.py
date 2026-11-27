@@ -20,7 +20,9 @@ from .pl_engine import (
     evaluate_formulas,
     matching_lines,
     selected_share,
+    share_of_base,
     top_level_ids,
+    total_specs,
 )
 
 # Tipos de cuenta que NO arrastran saldo inicial de ejercicios anteriores
@@ -49,6 +51,7 @@ UPDATABLE_FIELDS = {
     'unreconciled_only', 'structure_id', 'comparison_mode',
     'comparison_periods', 'comparison_date_from', 'comparison_date_to',
     'period_order', 'analytic_account_ids', 'show_variation',
+    'show_percent_base', 'show_period_total',
 }
 
 
@@ -125,6 +128,14 @@ class L10nArFinancialReportWizard(models.TransientModel):
         ('desc', 'Descendente'),
         ('asc', 'Ascendente'),
     ], string='Orden del período', required=True, default='desc')
+    show_period_total = fields.Boolean(
+        string='Mostrar total de los períodos', default=True,
+        help='Estado de resultados con comparación de períodos anteriores: '
+             'agrega al final un grupo que suma los períodos mostrados.')
+    show_percent_base = fields.Boolean(
+        string='Mostrar % sobre ventas', default=True,
+        help='Con una línea base en la estructura, agrega por período el % '
+             'de cada línea sobre esa base.')
     show_variation = fields.Boolean(
         string='Mostrar variación %', default=False,
         help='Agrega, en cada período comparado, una columna con la '
@@ -434,6 +445,10 @@ class L10nArFinancialReportWizard(models.TransientModel):
             'comparison_periods': self.comparison_periods,
             'period_order': self.period_order,
             'show_variation': self.show_variation,
+            'show_percent_base': self.show_percent_base,
+            'show_period_total': self.show_period_total,
+            'has_percent_base': bool(self._pl_base_line())
+            if self._is_structured() else False,
             'comparison_date_from': fields.Date.to_string(
                 self.comparison_date_from) or False,
             'comparison_date_to': fields.Date.to_string(
@@ -1006,6 +1021,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
         analytics = self._pl_analytics()
         variation_of = {int(key[1:-2])
                         for key, _cur, _prev in self._pl_variation_pairs()}
+        share_keys = {key for key, _cur in self._pl_share_pairs()}
         cols = []
         for pi, (label, _df, _dt) in enumerate(periods):
             if analytics:
@@ -1020,10 +1036,77 @@ class L10nArFinancialReportWizard(models.TransientModel):
             else:
                 cols.append({'key': 'p%d' % pi, 'label': 'Balance',
                              'type': 'monetary', 'group': label})
+            if 'p%d_s' % pi in share_keys:
+                cols.append({'key': 'p%d_s' % pi, 'label': '% s/ventas',
+                             'type': 'percent', 'group': label})
             if pi in variation_of:
                 cols.append({'key': 'p%d_v' % pi, 'label': '%',
                              'type': 'percent', 'group': label})
+        totals = self._pl_total_specs()
+        if totals:
+            if analytics:
+                for analytic in analytics:
+                    cols.append({
+                        'key': 'pt_a%d' % analytic.id,
+                        'label': analytic.display_name,
+                        'type': 'monetary', 'group': 'Total'})
+                cols.append({'key': 'pt_t', 'label': 'Total',
+                             'type': 'monetary', 'group': 'Total'})
+            else:
+                cols.append({'key': 'pt', 'label': 'Balance',
+                             'type': 'monetary', 'group': 'Total'})
+            if 'pt_s' in share_keys:
+                cols.append({'key': 'pt_s', 'label': '% s/ventas',
+                             'type': 'percent', 'group': 'Total'})
         return cols
+
+    def _pl_total_specs(self):
+        """{clave_total: [claves que suma]}; vacío si no corresponde.
+
+        Solo Estado de resultados comparando períodos anteriores (contiguos).
+        En la Hoja de balance los saldos son acumulados y sumarlos no tiene
+        sentido; tampoco sumar años o fechas sueltas."""
+        if (self.report_type != 'profit_loss' or not self.show_period_total
+                or self.comparison_mode != 'previous_period'):
+            return {}
+        count = len(self._pl_periods())
+        lines = self._pl_structure().line_ids
+        if count < 2 or any(
+                line.line_type == 'accounts'
+                and (line.balance_mode or 'period') != 'period'
+                for line in lines):
+            return {}
+        return total_specs(count, self._pl_analytics().ids)
+
+    def _pl_base_line(self):
+        """Línea que vale 100 % en la columna "% s/ventas"."""
+        structure = self._pl_structure()
+        code = (getattr(structure, 'percent_base_code', False) or '').strip()
+        if not code:
+            return False
+        return structure.line_ids.filtered(lambda l: l.code == code)[:1]
+
+    def _pl_share_pairs(self):
+        """[(key_columna_%, key_importe)] por período. Con subcolumnas
+        analíticas se calcula sobre el Total del período."""
+        if not self.show_percent_base or not self._pl_base_line():
+            return []
+        suffix = '_t' if self._pl_analytics() else ''
+        pairs = [('p%d_s' % pi, 'p%d%s' % (pi, suffix))
+                 for pi in range(len(self._pl_periods()))]
+        if self._pl_total_specs():
+            pairs.append(('pt_s', 'pt' + suffix))
+        return pairs
+
+    def _pl_share_cell(self, value, base):
+        share = share_of_base(value, base)
+        if share is None:
+            return {'display': '', 'value': None}
+        return {
+            'display': '%s %%' % formatLang(self.env, share, digits=1),
+            'value': share,
+            'class': 'o_arfr_zero' if not share else '',
+        }
 
     def _pl_variation_pairs(self):
         """[(key_variación, key_actual, key_anterior)] por período comparado.
@@ -1258,11 +1341,11 @@ class L10nArFinancialReportWizard(models.TransientModel):
             'acc_an_vals': acc_an_vals,
         }
 
-    def _pl_groups(self):
-        comp = self._pl_compute()
+    def _pl_raw_by_line(self, comp):
+        """{line_id: {col_key: importe | None}} de todas las líneas."""
         currency = self._currency()
         col_specs = self._pl_col_specs()
-        pairs = self._pl_variation_pairs()
+        totals = self._pl_total_specs()
         raw_by_line = {}
         values_by_code = {}
         formula_lines = {}
@@ -1273,7 +1356,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 continue
             if line.line_type == 'title':
                 # Título de sección: sin importes ni detalle.
-                raw_vals = {key: None for key in col_specs}
+                raw_vals = {key: None for key in list(col_specs) + list(totals)}
             elif line.line_type == 'accounts':
                 ids = comp['line_accounts'].get(line.id, set())
                 mode = line.balance_mode or 'period'
@@ -1290,6 +1373,9 @@ class L10nArFinancialReportWizard(models.TransientModel):
                     # positivo). Redondear ANTES de las fórmulas para que
                     # los totales cierren.
                     raw_vals[key] = currency.round(sign * raw)
+                for key, parts in totals.items():
+                    raw_vals[key] = currency.round(
+                        sum(raw_vals[part] for part in parts))
             raw_by_line[line.id] = raw_vals
             values_by_code[line.code] = raw_vals
 
@@ -1302,11 +1388,21 @@ class L10nArFinancialReportWizard(models.TransientModel):
         }
         results = evaluate_formulas(
             {code: line.formula for code, line in formula_lines.items()},
-            values_by_code, list(col_specs),
+            # Los porcentajes del Total salen de los importes sumados.
+            values_by_code, list(col_specs) + list(totals),
             lambda expr, scope: safe_eval(expr, scope),
             rounders)
         for code, line in formula_lines.items():
             raw_by_line[line.id] = results[code]
+        return raw_by_line
+
+    def _pl_groups(self):
+        comp = self._pl_compute()
+        pairs = self._pl_variation_pairs()
+        share_pairs = self._pl_share_pairs()
+        raw_by_line = self._pl_raw_by_line(comp)
+        base_line = self._pl_base_line()
+        base_vals = raw_by_line.get(base_line.id, {}) if base_line else {}
 
         groups = []
         for line in comp['structure'].line_ids:
@@ -1323,6 +1419,11 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 values[key_v] = {'display': '', 'value': None} \
                     if figure == 'percentage' else self._pct_cell(
                         raw_vals.get(key_cur), raw_vals.get(key_prev))
+            for key_s, key_cur in share_pairs:
+                # Solo importes: el % de un porcentaje no significa nada.
+                values[key_s] = self._pl_share_cell(
+                    raw_vals.get(key_cur) if figure == 'monetary' else None,
+                    base_vals.get(key_cur))
             groups.append({
                 'key': line.id,
                 'name': line.name,
@@ -1340,6 +1441,11 @@ class L10nArFinancialReportWizard(models.TransientModel):
         currency = self._currency()
         col_specs = self._pl_col_specs()
         pairs = self._pl_variation_pairs()
+        share_pairs = self._pl_share_pairs()
+        base_line = self._pl_base_line()
+        base_vals = self._pl_raw_by_line(comp).get(base_line.id, {}) \
+            if share_pairs else {}
+        totals = self._pl_total_specs()
         wanted = set(group_keys) if group_keys is not None else None
         result = {}
         for line in comp['structure'].line_ids:
@@ -1371,9 +1477,16 @@ class L10nArFinancialReportWizard(models.TransientModel):
                     values[key] = self._money_cell(value)
                 if not nonzero:
                     continue
+                for key, parts in totals.items():
+                    raw_vals[key] = currency.round(
+                        sum(raw_vals[part] for part in parts))
+                    values[key] = self._money_cell(raw_vals[key])
                 for key_v, key_cur, key_prev in pairs:
                     values[key_v] = self._pct_cell(
                         raw_vals.get(key_cur), raw_vals.get(key_prev))
+                for key_s, key_cur in share_pairs:
+                    values[key_s] = self._pl_share_cell(
+                        raw_vals.get(key_cur), base_vals.get(key_cur))
                 code, name = comp['acc_info'].get(account_id, ('', ''))
                 rows.append({
                     'name': ('%s %s' % (code, name)).strip(),
@@ -1402,7 +1515,13 @@ class L10nArFinancialReportWizard(models.TransientModel):
             label = line.name if line else ''
         mode = (line.balance_mode if line else '') or 'period'
         spec = specs.get(col_key)
-        if spec:
+        total_parts = self._pl_total_specs().get(col_key)
+        if total_parts:
+            used = [specs[part] for part in total_parts]
+            analytic_id = used[0][1]
+            date_from = min(comp['periods'][pi][1] for pi, _a in used)
+            date_to = max(comp['periods'][pi][2] for pi, _a in used)
+        elif spec:
             pi, analytic_id = spec
             date_from, date_to = self._pl_mode_range(comp['periods'], pi, mode)
         else:

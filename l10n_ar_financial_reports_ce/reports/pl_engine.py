@@ -106,6 +106,64 @@ def top_level_ids(chains):
     }
 
 
+def total_specs(period_count, analytic_ids):
+    """Columnas del Total que suma los períodos comparados.
+
+    :returns: {clave_total: [claves de columna que suma]}. Sin analíticas,
+        una sola ('pt'); con ellas, una por cuenta y la del total ('pt_t').
+    """
+    if not analytic_ids:
+        return {'pt': ['p%d' % i for i in range(period_count)]}
+    suffixes = ['_a%d' % a for a in analytic_ids] + ['_t']
+    return {
+        'pt' + suffix: ['p%d%s' % (i, suffix) for i in range(period_count)]
+        for suffix in suffixes
+    }
+
+
+def share_of_base(value, base):
+    """% que representa un importe sobre la línea base (ej. ventas).
+
+    Conserva el signo con el que se muestra el importe: un gasto en negativo
+    da un porcentaje negativo. None si no hay importe o la base es cero.
+    """
+    if value is None or base is None or abs(base) < 0.005:
+        return None
+    return round(value / base * 100.0, 4)
+
+
+# Estructura "Estado de Resultados (AR)" que se distribuía antes: los
+# prefijos 5.1.x no coinciden con el plan argentino de Odoo, donde los gastos
+# comerciales son 5.2, los administrativos 5.3, etc.
+# {código de línea: (prefijos anteriores, prefijos corregidos)}
+AR_PREFIXES = {
+    'VN': ('4.1', '4.1'),
+    'CV': ('5.1.1', '5.1'),
+    'GC': ('5.1.2', '5.2'),
+    'GA': ('5.1.3', '5.3'),
+    'OG': ('5.1.4', '5.4,5.5'),
+    'RF': ('5.1.5', '5.6'),
+    'OI': ('4.2', '4.2'),
+}
+
+
+def ar_prefix_updates(current):
+    """Prefijos a corregir en una estructura AR que nadie modificó.
+
+    :param current: {código de línea: prefijos actuales}
+    :returns: {código: prefijos nuevos}. Vacío si falta alguna línea o si
+        alguna fue modificada: en ese caso no se toca nada.
+    """
+    untouched = all(
+        (current.get(code) or '') == old
+        for code, (old, _new) in AR_PREFIXES.items())
+    if not untouched:
+        return {}
+    return {
+        code: new for code, (old, new) in AR_PREFIXES.items() if old != new
+    }
+
+
 def selected_share(parts, plan_of):
     """Fracción (0 a 1) de un apunte asignada a las cuentas analíticas
     elegidas, para el Total de las subcolumnas.
