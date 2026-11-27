@@ -8,6 +8,8 @@ import { Component, useState, onWillStart, onMounted, onPatched, useRef } from "
 import { useService } from "@web/core/utils/hooks";
 
 const WIZARD_MODEL = "l10n_ar.financial.report.wizard";
+const RIGHT_TYPES = ["monetary", "text_right", "percent"];
+const MENU_WIDTHS = { period: 330, comparison: 360, analytic: 260, row: 220 };
 
 export class ArFinancialReport extends Component {
     static template = "l10n_ar_financial_reports_ce.Report";
@@ -39,13 +41,17 @@ export class ArFinancialReport extends Component {
             lines: {},      // group_key -> [line]
             loadingGroups: {},
             hiddenCols: {},
-            showColumnsMenu: false,
-            showAnalyticMenu: false,
-            showPeriodMenu: false,
+            // Menú flotante abierto: null | columns | analytic | period |
+            // comparison | options | account | aged_date | aging | row
+            openMenu: null,
+            rowMenuItems: [],
             showCustomDates: false,
             periodAnchor: "",
             customFrom: "",
             customTo: "",
+            cmpFrom: "",
+            cmpTo: "",
+            agedDate: "",
             analyticFilter: "",
             analyticPlanId: 0,
             pendingAnalyticIds: [],
@@ -181,55 +187,198 @@ export class ArFinancialReport extends Component {
         return lines.filter((ln) => (ln.name || "").toUpperCase().includes(text));
     }
 
-    // --- columnas -------------------------------------------------------
-    _placeMenu(ev) {
+    // --- menús flotantes ------------------------------------------------
+    _placeMenu(ev, width = 260) {
         // Menú con position:fixed: se ubica bajo el botón y no lo recorta
-        // el overflow de la toolbar.
+        // el overflow de la toolbar ni el de la tabla.
         const rect = ev.currentTarget.getBoundingClientRect();
-        const width = 260;
         this.state.menuPos = {
             top: Math.round(rect.bottom + 4),
             left: Math.round(Math.max(8,
                 Math.min(rect.left, window.innerWidth - width - 8))),
         };
     }
-    toggleColumnsMenu(ev) {
-        if (this.state.showColumnsMenu) {
-            this.state.showColumnsMenu = false;
+    toggleMenu(name, ev) {
+        if (this.state.openMenu === name) {
+            this.state.openMenu = null;
             return;
         }
-        this._placeMenu(ev);
-        this.closeColumnsMenu();
-        this.state.showColumnsMenu = true;
+        this._placeMenu(ev, MENU_WIDTHS[name] || 260);
+        const h = this.header;
+        if (name === "period") {
+            this.state.periodAnchor = h.date_from || "";
+            this.state.customFrom = h.date_from || "";
+            this.state.customTo = h.date_to || "";
+            this.state.showCustomDates = false;
+        } else if (name === "analytic") {
+            // Selección diferida: se edita local y se aplica con el botón.
+            this.state.pendingAnalyticIds = [...(h.analytic_ids || [])];
+        } else if (name === "comparison") {
+            this.state.cmpFrom = h.comparison_date_from || "";
+            this.state.cmpTo = h.comparison_date_to || "";
+        } else if (name === "aged_date") {
+            this.state.agedDate = h.date_at || "";
+        }
+        this.state.openMenu = name;
     }
-    toggleAnalyticMenu(ev) {
-        if (this.state.showAnalyticMenu) {
-            this.state.showAnalyticMenu = false;
+    closeMenus() {
+        this.state.openMenu = null;
+    }
+
+    // --- etiquetas de los botones de la toolbar -------------------------
+    get comparisonLabel() {
+        const h = this.header;
+        const n = h.comparison_periods || 0;
+        if (h.comparison_mode === "previous_period") {
+            return `Comparación: ${n} ${n === 1 ? "período anterior" : "períodos anteriores"}`;
+        }
+        if (h.comparison_mode === "same_last_year") {
+            return `Comparación: ${n} ${n === 1 ? "año anterior" : "años anteriores"}`;
+        }
+        if (h.comparison_mode === "custom") {
+            return "Comparación: fechas personalizadas";
+        }
+        return "Comparación";
+    }
+    get accountLabel() {
+        return {
+            both: "Cuenta: Contactos comerciales",
+            receivable: "Cuenta: Por cobrar",
+            payable: "Cuenta: Por pagar",
+        }[this.header.account_type_filter] || "Cuenta";
+    }
+    get optionsLabel() {
+        return this.header.target_move === "posted"
+            ? "Asientos registrados" : "Todos los asientos";
+    }
+    get agingLabel() {
+        const base = this.header.based_on === "date"
+            ? "Según fecha de factura" : "Según fecha límite";
+        return `${base} · ${this.header.period_length} días`;
+    }
+    get agedDateLabel() {
+        return this.header.period_label;
+    }
+    checkIcon(active) {
+        return "fa fa-fw me-2 " + (active ? "fa-check" : "");
+    }
+
+    // --- comparación ----------------------------------------------------
+    async setComparison(mode) {
+        if (mode === "custom") {
+            return; // se aplica con el botón, cuando hay fechas
+        }
+        await this.updateFilter("comparison_mode", mode);
+    }
+    async applyComparisonDates() {
+        if (!this.state.cmpFrom || !this.state.cmpTo) {
             return;
         }
-        this._placeMenu(ev);
-        this.closeColumnsMenu();
-        // Selección diferida: se edita local y se aplica con el botón.
-        this.state.pendingAnalyticIds = [...(this.header.analytic_ids || [])];
-        this.state.showAnalyticMenu = true;
+        await this.updateFilters({
+            comparison_mode: "custom",
+            comparison_date_from: this.state.cmpFrom,
+            comparison_date_to: this.state.cmpTo,
+        });
     }
-    togglePeriodMenu(ev) {
-        if (this.state.showPeriodMenu) {
-            this.state.showPeriodMenu = false;
+    async applyAgedDate() {
+        if (!this.state.agedDate) {
             return;
         }
-        this._placeMenu(ev);
-        this.closeColumnsMenu();
-        this.state.periodAnchor = this.header.date_from || "";
-        this.state.customFrom = this.header.date_from || "";
-        this.state.customTo = this.header.date_to || "";
-        this.state.showCustomDates = false;
-        this.state.showPeriodMenu = true;
+        this.closeMenus();
+        await this.updateFilter("date_at", this.state.agedDate);
     }
-    closeColumnsMenu() {
-        this.state.showColumnsMenu = false;
-        this.state.showAnalyticMenu = false;
-        this.state.showPeriodMenu = false;
+
+    // --- menú por fila (⋮) ----------------------------------------------
+    rowMenuItems(g, ln) {
+        const items = [];
+        const type = this.header.report_type;
+        if (ln) {
+            if (ln.move_id) {
+                items.push({ id: "move", label: "Abrir asiento", icon: "fa-file-text-o" });
+            }
+            if (ln.line_key) {
+                items.push({ id: "entries", label: "Ver apuntes contables", icon: "fa-list" });
+                items.push({ id: "account", label: "Abrir cuenta", icon: "fa-book" });
+            }
+            return items;
+        }
+        if (g.is_title) {
+            return items;
+        }
+        if (g.drillable !== false) {
+            items.push({ id: "entries", label: "Ver apuntes contables", icon: "fa-list" });
+        }
+        if (g.key && (type === "partner_ledger" || this.header.is_aged)) {
+            items.push({ id: "partner", label: "Abrir contacto", icon: "fa-user" });
+        }
+        if (g.key && type === "general_ledger") {
+            items.push({ id: "account", label: "Abrir cuenta", icon: "fa-book" });
+        }
+        return items;
+    }
+    openRowMenu(g, ln, ev) {
+        this._placeMenu(ev, 220);
+        this.rowCtx = { g, ln };
+        this.state.rowMenuItems = this.rowMenuItems(g, ln);
+        this.state.openMenu = "row";
+    }
+    async onRowMenuItem(id) {
+        const { g, ln } = this.rowCtx || {};
+        this.closeMenus();
+        if (!g) {
+            return;
+        }
+        if (id === "move") {
+            return this.openMove(ln);
+        }
+        if (id === "entries") {
+            return this.openGroupCell(g, { key: null }, ln ? ln.line_key : null);
+        }
+        if (id === "partner") {
+            return this._openRecord("res.partner", g.key);
+        }
+        if (id === "account") {
+            return this._openRecord("account.account", ln ? ln.line_key : g.key);
+        }
+    }
+    _openRecord(model, id) {
+        return this.action.doAction({
+            type: "ir.actions.act_window",
+            res_model: model,
+            res_id: id,
+            views: [[false, "form"]],
+            target: "current",
+        });
+    }
+
+    // --- niveles de jerarquía -------------------------------------------
+    groupLevel(g) {
+        return g.level === undefined || g.level === null ? 1 : g.level;
+    }
+    groupRowClass(g) {
+        return "o_arfr_group_row o_arfr_lvl_" + Math.min(this.groupLevel(g), 3) +
+            (g.style === "total" ? " o_arfr_row_total" : "") +
+            (g.is_title ? " o_arfr_title_row" : "") +
+            (g.has_lines === false ? " o_arfr_no_lines" : "");
+    }
+    groupIndent(g) {
+        const extra = Math.max(this.groupLevel(g) - 1, 0) * 1.25;
+        return extra ? `padding-left: ${extra}rem;` : "";
+    }
+    lineIndent(g) {
+        const extra = Math.max(this.groupLevel(g) - 1, 0) * 1.25 + 1.5;
+        return `padding-left: ${extra}rem;`;
+    }
+    /** Subtotal "Total X" al pie del detalle desplegado, como Enterprise. */
+    showSubtotal(g) {
+        return !!this.state.expanded[g.key] && this.visibleLines(g).length > 0;
+    }
+    onContentScroll(ev) {
+        // Sombra de la columna fija solo cuando hay scroll horizontal.
+        const root = this.rootRef.el;
+        if (root) {
+            root.classList.toggle("o_arfr_hscrolled", ev.target.scrollLeft > 0);
+        }
     }
 
     /** Menú de columnas por GRUPO (períodos) para el Estado de resultados:
@@ -332,7 +481,7 @@ export class ArFinancialReport extends Component {
             pending.some((id) => !current.has(id));
     }
     async applyAnalytics() {
-        this.closeColumnsMenu();
+        this.closeMenus();
         await this.updateFilter(
             "analytic_account_ids", this.state.pendingAnalyticIds);
     }
@@ -348,14 +497,18 @@ export class ArFinancialReport extends Component {
     getCell(row, col) {
         return (row.values || {})[col.key] || {};
     }
+    _align(col) {
+        if (RIGHT_TYPES.includes(col.type)) {
+            return "text-end";
+        }
+        return col.type === "date" ? "text-center" : "";
+    }
     cellClass(col, cell) {
-        const align = (col.type === "monetary" || col.type === "text_right")
-            ? "text-end" : (col.type === "date" ? "text-center" : "");
-        return `${align} text-nowrap ${cell.class || ""}`;
+        return `${this._align(col)} text-nowrap ${cell.class || ""}` +
+            (col.type === "percent" ? " o_arfr_pct" : "");
     }
     thClass(col) {
-        return (col.type === "monetary" || col.type === "text_right")
-            ? "text-end" : (col.type === "date" ? "text-center" : "");
+        return this._align(col) + (col.type === "percent" ? " o_arfr_pct" : "");
     }
 
     // --- drilldown a los apuntes (estilo Enterprise) --------------------
@@ -562,7 +715,7 @@ export class ArFinancialReport extends Component {
         return !this.periodRows.some((row) => this.isActiveRange(row.range));
     }
     async selectPeriod(range) {
-        this.closeColumnsMenu();
+        this.closeMenus();
         await this.updateFilters({ date_from: range.from, date_to: range.to });
     }
     toggleCustomDates() {
@@ -572,7 +725,7 @@ export class ArFinancialReport extends Component {
         if (!this.state.customFrom || !this.state.customTo) {
             return;
         }
-        this.closeColumnsMenu();
+        this.closeMenus();
         await this.updateFilters({
             date_from: this.state.customFrom,
             date_to: this.state.customTo,

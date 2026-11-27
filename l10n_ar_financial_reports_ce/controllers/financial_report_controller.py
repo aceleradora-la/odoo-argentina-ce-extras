@@ -54,6 +54,23 @@ class FinancialReportController(http.Controller):
         total_money_neg = workbook.add_format({
             'bold': True, 'top': 2, 'num_format': '#,##0.00',
             'font_color': '#dc3545'})
+        # Variación %: un formato por estilo de fila (misma clave que el
+        # formato de texto de esa fila).
+        pct_fmts = {
+            group_fmt: workbook.add_format({
+                'bold': True, 'border': 1, 'num_format': '0.0%'}),
+            line_fmt: workbook.add_format({
+                'border': 1, 'num_format': '0.0%'}),
+            total_fmt: workbook.add_format({
+                'bold': True, 'top': 2, 'num_format': '0.0%'}),
+        }
+        right_fmts = {
+            group_fmt: workbook.add_format({
+                'bold': True, 'border': 1, 'align': 'right'}),
+            line_fmt: workbook.add_format({'border': 1, 'align': 'right'}),
+            total_fmt: workbook.add_format({
+                'bold': True, 'top': 2, 'align': 'right'}),
+        }
 
         def write_cell(row, col_idx, column, cell, text_fmt, money_fmt, money_neg_fmt):
             value = (cell or {}).get('value')
@@ -63,6 +80,15 @@ class FinancialReportController(http.Controller):
                 else:
                     fmt = money_neg_fmt if value < 0 else money_fmt
                     sheet.write_number(row, col_idx, value, fmt)
+            elif column['type'] == 'percent':
+                if value is None:
+                    # 'n/a' o vacío: no hay base de comparación.
+                    sheet.write(row, col_idx,
+                                (cell or {}).get('display') or '',
+                                right_fmts[text_fmt])
+                else:
+                    sheet.write_number(row, col_idx, value / 100.0,
+                                       pct_fmts[text_fmt])
             else:
                 sheet.write(row, col_idx, (cell or {}).get('display') or '', text_fmt)
 
@@ -75,6 +101,9 @@ class FinancialReportController(http.Controller):
                         else 'Todos los asientos')
         if header.get('filter_text'):
             filters_line += ' - Filtro: %s' % header['filter_text']
+        if header.get('is_structured'):
+            filters_line += ' - Importes en %s' % (
+                header.get('currency_name') or '')
         sheet.write(3, 0, filters_line)
 
         # Fila de grupos (períodos) + fila de etiquetas de columna.
@@ -101,17 +130,29 @@ class FinancialReportController(http.Controller):
 
         row = header_row + 2
         for group in data['groups']:
-            sheet.write(row, 0, group['name'], group_fmt)
+            # Sangría por nivel de la estructura (1 = sin sangría).
+            indent = '    ' * max((group.get('level') or 1) - 1, 0)
+            sheet.write(row, 0, indent + group['name'], group_fmt)
             for idx, column in enumerate(columns, start=1):
                 write_cell(row, idx, column, group['values'].get(column['key']),
                            group_fmt, group_money, group_money_neg)
             row += 1
-            for line in lines_by_group.get(group['key']) or []:
-                sheet.write(row, 0, line['name'], line_indent)
+            lines = lines_by_group.get(group['key']) or []
+            for line in lines:
+                sheet.write(row, 0, indent + line['name'], line_indent)
                 for idx, column in enumerate(columns, start=1):
                     write_cell(row, idx, column,
                                line['values'].get(column['key']),
                                line_fmt, line_money, line_money_neg)
+                row += 1
+            if lines:
+                # Subtotal al pie del detalle, como en pantalla.
+                sheet.write(row, 0, indent + 'Total %s' % group['name'],
+                            group_fmt)
+                for idx, column in enumerate(columns, start=1):
+                    write_cell(row, idx, column,
+                               group['values'].get(column['key']),
+                               group_fmt, group_money, group_money_neg)
                 row += 1
 
         if data['totals']:
