@@ -4,20 +4,76 @@
       borde interior del padding y deja una "franja"); el espaciado va como
       margen de los hijos.
    2) la 2ª fila del thead se posiciona con la altura REAL de la 1ª, medida
-      por el componente tras cada render (variable CSS). */
+      por el componente tras cada render (variable CSS).
+   3) las líneas de la tabla se dibujan con box-shadow inset, no con border:
+      con border-collapse las celdas sticky pierden sus bordes al pegarse.
+   4) los fondos de celda son OPACOS: una celda sticky translúcida deja ver
+      las que pasan por debajo. */
+
+.o_arfr_report {
+    --arfr-surface: var(--o-view-background-color, #fff);
+    --arfr-canvas: var(--o-webclient-background-color, #f3f4f6);
+    --arfr-line: #e7e9ed;
+    --arfr-line-strong: #c9cdd4;
+    --arfr-hover: #f6f7f9;
+    --arfr-total-bg: #f1f2f5;
+    --arfr-muted: #6b7280;
+}
 
 .o_arfr_report .o_content {
     overflow: auto;
     padding: 0;
+    background-color: var(--arfr-canvas);
 }
 .o_arfr_report .o_content > * {
     margin: 1rem;
 }
-/* La tabla mide 100% del scroller MÁS sus márgenes: sin este calc siempre
-   desborda ~2rem y la última columna queda recortada bajo un mini scroll
-   horizontal (muy visible con pocas columnas). */
-.o_arfr_report .o_content > table {
-    width: calc(100% - 2rem);
+
+/* --- Hoja del reporte (como Enterprise): tarjeta centrada con ancho mínimo
+   razonable. Si la tabla es más ancha que la pantalla, la hoja crece y el
+   scroller desplaza en horizontal. --- */
+.o_arfr_report .o_arfr_sheet {
+    width: fit-content;
+    min-width: min(1100px, calc(100% - 2rem));
+    margin: 1rem auto;
+    padding: 1rem 1.5rem 1.5rem;
+    background-color: var(--arfr-surface);
+    border: 1px solid var(--arfr-line);
+    border-radius: 6px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    transition: opacity 0.15s ease-in-out;
+}
+/* Recalculando: la tabla queda a la vista, atenuada, en vez de desaparecer. */
+.o_arfr_report .o_arfr_sheet.o_arfr_loading {
+    opacity: 0.45;
+    pointer-events: none;
+}
+.o_arfr_report .o_arfr_initial {
+    color: var(--arfr-muted);
+    text-align: center;
+    padding: 4rem 1rem;
+}
+
+/* Barra de progreso bajo la toolbar (siempre ocupa 2px: sin saltos). */
+.o_arfr_report .o_arfr_progress {
+    height: 2px;
+    overflow: hidden;
+    background-color: transparent;
+}
+.o_arfr_report .o_arfr_progress.o_arfr_progress_on {
+    background-color: var(--arfr-line);
+}
+.o_arfr_report .o_arfr_progress.o_arfr_progress_on::before {
+    content: "";
+    display: block;
+    width: 35%;
+    height: 100%;
+    background-color: var(--o-brand-primary, #714b67);
+    animation: o_arfr_progress_slide 1.1s ease-in-out infinite;
+}
+@keyframes o_arfr_progress_slide {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(300%); }
 }
 
 /* Toolbar en una sola fila: nada baja a una segunda línea; si no entra,
@@ -54,40 +110,61 @@
     border-top: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-/* --- Encabezado fijo (scroll vertical) --- */
-.o_arfr_report thead th {
+/* --- Tabla --- */
+.o_arfr_report .o_arfr_table {
+    --arfr-thead-row1-h: 34px;
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+}
+.o_arfr_report .o_arfr_table th,
+.o_arfr_report .o_arfr_table td {
+    padding: 0.42rem 0.75rem;
+    border: 0;
+    vertical-align: middle;
+    background-color: var(--arfr-surface);
+    box-shadow: inset 0 -1px 0 var(--arfr-line);
+}
+
+/* Encabezado fijo (scroll vertical) */
+.o_arfr_report .o_arfr_table thead th {
     position: sticky;
     z-index: 2;
-    background-color: var(--o-view-background-color, #fff);
-    box-shadow: inset 0 -1px 0 #dee2e6;
-}
-.o_arfr_report table { --arfr-thead-row1-h: 34px; }
-.o_arfr_report thead tr:first-child th { top: 0; }
-.o_arfr_report thead tr:last-child th { top: var(--arfr-thead-row1-h, 34px); }
-
-.o_arfr_report .o_arfr_period {
     font-weight: 600;
-    border: 1px solid #dee2e6;
+    font-size: 0.8125rem;
+    color: var(--arfr-muted);
+    white-space: nowrap;
 }
-.o_arfr_report .o_arfr_th_blank {
+.o_arfr_report .o_arfr_table thead tr:first-child th { top: 0; }
+.o_arfr_report .o_arfr_table thead tr:last-child th {
+    top: var(--arfr-thead-row1-h, 34px);
+    box-shadow: inset 0 -1px 0 var(--arfr-line-strong);
+}
+.o_arfr_report .o_arfr_table thead th.o_arfr_period {
+    font-size: 0.875rem;
+    color: inherit;
+}
+.o_arfr_report .o_arfr_table thead th.o_arfr_th_blank {
     box-shadow: none;
 }
 
-/* --- Primera columna fija (scroll horizontal) --- */
-.o_arfr_report .o_arfr_col_name {
+/* Primera columna fija (scroll horizontal) */
+.o_arfr_report .o_arfr_table .o_arfr_col_name {
     position: sticky;
     left: 0;
     z-index: 1;
     /* Ancho preferido acotado: sin esto, con pocas columnas de período el
-       sobrante de la tabla (100%) se lo queda la columna de nombres y los
-       importes quedan lejísimos. El sobrante va a las columnas numéricas. */
+       sobrante de la tabla se lo queda la columna de nombres y los importes
+       quedan lejísimos. El sobrante va a las columnas numéricas. */
     width: 380px;
     min-width: 280px;
     max-width: 420px;
     overflow: hidden;
-    background-color: var(--o-view-background-color, #fff);
-    box-shadow: inset -1px 0 0 #dee2e6, inset 0 -1px 0 #dee2e6;
 }
+/* Esquina (encabezado + columna fija): tapa ambos ejes. */
+.o_arfr_report .o_arfr_table thead th.o_arfr_col_name { z-index: 3; }
+
 /* Nombres largos: truncar con "..." dentro de la columna fija (el nombre
    completo queda en el tooltip del title); sin esto el texto con nowrap
    desborda por encima de las columnas de importes. */
@@ -103,16 +180,38 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-/* Esquina (encabezado + columna fija): tapa ambos ejes. */
-.o_arfr_report thead th.o_arfr_col_name { z-index: 3; }
 
-.o_arfr_report .o_arfr_group_row { cursor: pointer; }
-.o_arfr_report .o_arfr_group_row td { font-weight: 500; }
-.o_arfr_report .o_arfr_line_row td,
-.o_arfr_report .o_arfr_line_row .o_arfr_col_name {
-    background-color: var(--o-webclient-background-color, #f8f9fa);
-    color: var(--o-main-text-color, #495057);
+/* Filas */
+.o_arfr_report .o_arfr_table .o_arfr_group_row { cursor: pointer; }
+.o_arfr_report .o_arfr_table .o_arfr_group_row td { font-weight: 500; }
+.o_arfr_report .o_arfr_table .o_arfr_line_row td { color: var(--arfr-muted); }
+.o_arfr_report .o_arfr_table tbody tr:hover td {
+    background-color: var(--arfr-hover);
 }
+
+/* Filas "Total destacado" de los reportes estructurados. */
+.o_arfr_report .o_arfr_table .o_arfr_row_total td,
+.o_arfr_report .o_arfr_table tbody .o_arfr_row_total:hover td {
+    font-weight: 700;
+    background-color: var(--arfr-total-bg);
+    box-shadow: inset 0 1px 0 var(--arfr-line-strong),
+                inset 0 -1px 0 var(--arfr-line-strong);
+}
+
+/* Fila de totales al pie. */
+.o_arfr_report .o_arfr_table .o_arfr_total_row td {
+    font-weight: 700;
+    box-shadow: inset 0 2px 0 var(--arfr-line-strong);
+}
+
+/* Celdas con drilldown a los apuntes. */
+.o_arfr_report .o_arfr_drill:hover {
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+/* $ 0,00 atenuado, como en Enterprise. */
+.o_arfr_report .o_arfr_zero { color: #b6bcc6; }
 
 /* Selector de período (Mes / Trimestre / Año / Personalizado). */
 .o_arfr_period_menu {
@@ -147,24 +246,4 @@
     text-transform: uppercase;
     font-size: 0.72rem;
     letter-spacing: 0.03em;
-}
-
-/* Filas "Total destacado" del Estado de resultados. */
-.o_arfr_report .o_arfr_row_total td {
-    font-weight: 700;
-    background-color: rgba(0, 0, 0, 0.045);
-}
-
-/* Celdas con drilldown a los apuntes. */
-.o_arfr_report .o_arfr_drill:hover {
-    text-decoration: underline;
-    cursor: pointer;
-}
-
-/* $ 0,00 atenuado, como en Enterprise. */
-.o_arfr_report .o_arfr_zero { color: #adb5bd; }
-
-.o_arfr_report .o_arfr_total_row td {
-    border-top: 2px solid #dee2e6;
-    background-color: var(--o-view-background-color, #fff);
 }

@@ -104,16 +104,22 @@
                 <div class="o_arfr_banner text-center py-2" t-if="header and header.has_unposted">
                     Hay <strong>asientos contables sin registrar</strong> anteriores o incluidos en este período.
                 </div>
+                <!-- Siempre presente (2px): se anima mientras recalcula. -->
+                <div t-att-class="'o_arfr_progress' + (state.loading ? ' o_arfr_progress_on' : '')"/>
             </div>
 
             <div class="o_content">
-                <t t-if="state.loading"><p class="text-muted p-3">Cargando...</p></t>
-                <t t-elif="state.error"><div class="alert alert-danger m-3" t-esc="state.error"/></t>
-                <t t-elif="!groups.length">
-                    <p class="text-muted p-3">No hay datos para los filtros seleccionados.</p>
+                <t t-if="state.error"><div class="alert alert-danger m-3" t-esc="state.error"/></t>
+                <!-- Carga inicial: todavía no hay nada que mostrar. -->
+                <t t-elif="!state.data">
+                    <div class="o_arfr_initial"><i class="fa fa-circle-o-notch fa-spin fa-2x"/></div>
                 </t>
-                <t t-else="">
-                    <table class="table table-sm table-hover o_arfr_table">
+                <!-- Con datos: la hoja queda a la vista y se atenúa al recalcular. -->
+                <div t-else="" t-att-class="'o_arfr_sheet' + (state.loading ? ' o_arfr_loading' : '')">
+                    <p t-if="!groups.length" class="text-muted mb-0 py-3">
+                        No hay datos para los filtros seleccionados.
+                    </p>
+                    <table t-else="" class="o_arfr_table">
                         <thead>
                             <tr>
                                 <th class="o_arfr_col_name o_arfr_th_blank"/>
@@ -181,7 +187,7 @@
                             </t>
                         </tbody>
                         <tfoot t-if="hasTotals">
-                            <tr class="fw-bold o_arfr_total_row">
+                            <tr class="o_arfr_total_row">
                                 <td class="o_arfr_col_name">Total</td>
                                 <t t-foreach="visibleColumns" t-as="col" t-key="col.key">
                                     <t t-set="cell" t-value="getCell({values: totals}, col)"/>
@@ -190,7 +196,7 @@
                             </tr>
                         </tfoot>
                     </table>
-                </t>
+                </div>
             </div>
 
             <!-- Menú de columnas flotante (fuera del contenedor con overflow). -->
