@@ -58,7 +58,6 @@
                                invisible="report_type not in ('aged_receivable', 'aged_payable')"/>
                         <field name="structure_id"
                                invisible="report_type != 'profit_loss'"
-                               required="report_type == 'profit_loss'"
                                options="{'no_create': True}"/>
                         <field name="comparison_mode"
                                invisible="report_type != 'profit_loss'"/>
