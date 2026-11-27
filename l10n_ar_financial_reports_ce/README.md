@@ -52,6 +52,14 @@ vez en la barra) y, al comparar períodos, se puede sumar una columna de
   ejemplo, resultado del ejercicio y no asignados en la Hoja de balance).
   Entre líneas con el mismo saldo, la toma la primera.
 
+### Detalle y vuelta al reporte
+
+Al hacer clic en un importe, la lista de apuntes muestra **Balance** (Debe y
+Haber quedan como columnas opcionales). Al volver por la ruta de navegación,
+el reporte conserva filtros, filas desplegadas, buscador, columnas ocultas y
+posición. Se recuerda por pestaña, mientras el reporte temporal exista en el
+servidor. Entrar desde el menú abre el reporte con sus valores por defecto.
+
 ### Total de los períodos
 
 En el Estado de resultados, al comparar **períodos anteriores**, se agrega al

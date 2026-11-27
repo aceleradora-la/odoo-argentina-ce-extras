@@ -898,12 +898,16 @@ class L10nArFinancialReportWizard(models.TransientModel):
         Odoo 17 usa 'tree' como view_mode; 18+ usa 'list'. La clave 'views'
         es obligatoria cuando la acción se pasa como dict a doAction()."""
         list_mode = 'tree' if release.version_info[0] < 18 else 'list'
+        view = self.env.ref(
+            'l10n_ar_financial_reports_ce.view_move_line_list_report',
+            raise_if_not_found=False)
         return {
             'type': 'ir.actions.act_window',
             'name': 'Apuntes - %s' % label,
             'res_model': 'account.move.line',
             'view_mode': '%s,form' % list_mode,
-            'views': [[False, list_mode], [False, 'form']],
+            'views': [[view.id if view else False, list_mode],
+                      [False, 'form']],
             'domain': domain,
             'target': 'current',
             'context': {'create': False},

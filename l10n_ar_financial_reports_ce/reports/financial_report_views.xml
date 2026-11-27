@@ -131,6 +131,27 @@
          defaults y abre el reporte; todo se ajusta desde la toolbar. El
          formulario de selección (act_window) queda disponible pero los
          menús ya no pasan por él. -->
+    <!-- Detalle al hacer clic en el reporte: se ve el Balance (con signo y
+         total) en lugar de Debe y Haber, que quedan como columnas opcionales. -->
+    <record id="view_move_line_list_report" model="ir.ui.view">
+        <field name="name">account.move.line.list.l10n_ar_financial_report</field>
+        <field name="model">account.move.line</field>
+        <field name="inherit_id" ref="account.view_move_line_tree"/>
+        <field name="mode">primary</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <field name="debit" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </field>
+            <field name="credit" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </field>
+            <field name="balance" position="attributes">
+                <attribute name="optional">show</attribute>
+            </field>
+        </field>
+    </record>
+
     <record id="server_action_partner_ledger" model="ir.actions.server">
         <field name="name">Libro mayor de la empresa (Dinámico)</field>
         <field name="model_id" ref="model_l10n_ar_financial_report_wizard"/>
