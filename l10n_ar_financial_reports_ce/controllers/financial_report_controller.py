@@ -72,8 +72,26 @@ class FinancialReportController(http.Controller):
                 'bold': True, 'top': 2, 'align': 'right'}),
         }
 
+        number_fmts = {
+            group_fmt: workbook.add_format({
+                'bold': True, 'border': 1, 'num_format': '#,##0.00'}),
+            line_fmt: workbook.add_format({
+                'border': 1, 'num_format': '#,##0.00'}),
+            total_fmt: workbook.add_format({
+                'bold': True, 'top': 2, 'num_format': '#,##0.00'}),
+        }
+
         def write_cell(row, col_idx, column, cell, text_fmt, money_fmt, money_neg_fmt):
             value = (cell or {}).get('value')
+            # Líneas fórmula que no son importes: el formato es de la celda.
+            figure = (cell or {}).get('figure_type')
+            if figure == 'percentage' and value is not None:
+                sheet.write_number(row, col_idx, value / 100.0,
+                                   pct_fmts[text_fmt])
+                return
+            if figure == 'float' and value is not None:
+                sheet.write_number(row, col_idx, value, number_fmts[text_fmt])
+                return
             if column['type'] == 'monetary':
                 if value is None:
                     sheet.write_blank(row, col_idx, None, money_fmt)

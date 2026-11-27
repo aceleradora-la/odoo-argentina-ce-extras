@@ -30,6 +30,12 @@
                                 t-on-click="(ev) => this.toggleMenu('period', ev)">
                             <i class="fa fa-calendar me-1"/><t t-esc="header.period_label"/>
                         </button>
+                        <!-- Estructura (si la empresa tiene más de una) -->
+                        <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
+                                t-if="header.is_structured and header.structure_options.length > 1"
+                                t-on-click="(ev) => this.toggleMenu('structure', ev)">
+                            <i class="fa fa-list-alt me-1"/><t t-esc="structureLabel"/>
+                        </button>
                         <!-- Comparación (reportes estructurados) -->
                         <button class="btn btn-sm btn-light o_arfr_tb_btn" type="button"
                                 t-if="header.is_structured"
@@ -247,6 +253,16 @@
                 </div>
 
                 <!-- Comparación -->
+                <div t-if="state.openMenu === 'structure'"
+                     class="dropdown-menu show p-2 o_arfr_columns_menu o_arfr_wide_menu"
+                     t-att-style="menuStyle">
+                    <t t-foreach="header.structure_options" t-as="st" t-key="st.id">
+                        <a href="#" class="dropdown-item"
+                           t-on-click.prevent="() => this.setStructure(st.id)">
+                            <i t-att-class="checkIcon(header.structure_id === st.id)"/><t t-esc="st.name"/>
+                        </a>
+                    </t>
+                </div>
                 <div t-if="state.openMenu === 'comparison'"
                      class="dropdown-menu show p-2 o_arfr_columns_menu o_arfr_wide_menu"
                      t-att-style="menuStyle">

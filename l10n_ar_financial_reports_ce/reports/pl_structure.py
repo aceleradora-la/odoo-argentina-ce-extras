@@ -8,6 +8,8 @@ import re
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from .pl_engine import pick_structure
+
 CODE_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 RESERVED_CODES = {
     'and', 'or', 'not', 'if', 'else', 'in', 'is', 'for', 'while',
@@ -19,16 +21,46 @@ RESERVED_CODES = {
 class L10nArPlStructure(models.Model):
     _name = 'l10n_ar.pl.structure'
     _description = 'Estructura de Estado de Resultados'
+    _order = 'sequence, id'
 
+    sequence = fields.Integer(default=10)
     name = fields.Char(string='Nombre', required=True)
     active = fields.Boolean(default=True)
     report_kind = fields.Selection([
         ('profit_loss', 'Estado de resultados'),
         ('balance_sheet', 'Hoja de balance'),
     ], string='Tipo de reporte', required=True, default='profit_loss')
+    company_ids = fields.Many2many(
+        'res.company', string='Empresas',
+        help='Empresas que usan este reporte; incluye a sus sucursales. '
+             'Vacío = disponible para todas. Cada empresa abre por defecto '
+             'la estructura asignada a ella o a su empresa superior más '
+             'cercana.')
     line_ids = fields.One2many(
         'l10n_ar.pl.structure.line', 'structure_id',
         string='Líneas', copy=True)
+
+    @api.model
+    def _company_chain(self, company):
+        """Ids desde la empresa hasta su raíz (la más cercana primero)."""
+        return list(reversed(company.sudo().parent_ids.ids)) or company.ids
+
+    @api.model
+    def _available_for(self, kind, company):
+        """Estructuras del tipo que la empresa puede usar."""
+        chain = set(self._company_chain(company))
+        return self.search([('report_kind', '=', kind)]).filtered(
+            lambda s: not s.sudo().company_ids
+            or chain & set(s.sudo().company_ids.ids))
+
+    @api.model
+    def _default_for(self, kind, company):
+        candidates = [
+            (s.id, set(s.sudo().company_ids.ids))
+            for s in self.search([('report_kind', '=', kind)])
+        ]
+        return self.browse(
+            pick_structure(candidates, self._company_chain(company)) or [])
 
 
 class L10nArPlStructureLine(models.Model):
@@ -70,8 +102,18 @@ class L10nArPlStructureLine(models.Model):
              'por prefijo o etiqueta.')
     formula = fields.Char(
         string='Fórmula',
-        help='Expresión con los códigos de líneas anteriores (por secuencia). '
-             'Ej: VN + CV')
+        help='Expresión con los códigos de otras líneas, estén arriba o '
+             'abajo. Ej: VN + CV. Para un porcentaje: GOP / VN * 100 con '
+             'tipo de valor Porcentaje.')
+    figure_type = fields.Selection([
+        ('monetary', 'Importe'),
+        ('percentage', 'Porcentaje'),
+        ('float', 'Número'),
+    ], string='Tipo de valor', required=True, default='monetary',
+        help='Cómo se muestra el resultado de una línea fórmula. En '
+             'Porcentaje la fórmula debe incluir el "* 100", como en los '
+             'reportes de Enterprise. Una división por cero deja la celda '
+             'vacía. Las líneas que suman cuentas son siempre importes.')
     balance_mode = fields.Selection([
         ('period', 'Movimientos del período'),
         ('cumulative', 'Saldo acumulado histórico'),

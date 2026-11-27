@@ -16,6 +16,8 @@ from odoo.exceptions import UserError
 from odoo.tools.misc import format_date, formatLang
 from odoo.tools.safe_eval import safe_eval
 
+from .pl_engine import evaluate_formulas, matching_lines
+
 # Tipos de cuenta que NO arrastran saldo inicial de ejercicios anteriores
 # (resultados): su saldo inicial arranca en el inicio del ejercicio fiscal.
 NO_CARRY_TYPES = (
@@ -94,10 +96,9 @@ class L10nArFinancialReportWizard(models.TransientModel):
     # --- Estado de resultados ---
     structure_id = fields.Many2one(
         'l10n_ar.pl.structure', string='Estructura',
-        default=lambda self: self.env['l10n_ar.pl.structure'].search(
-            [], limit=1),
         help='Estructura de líneas del reporte '
-             '(Configuración > Reportes Contables).')
+             '(Configuración > Reportes Contables). Vacío = la que '
+             'corresponde a la empresa activa.')
     comparison_mode = fields.Selection([
         ('none', 'Sin comparación'),
         ('previous_period', 'Períodos anteriores'),
@@ -196,6 +197,22 @@ class L10nArFinancialReportWizard(models.TransientModel):
             cls = 'text-danger'
         return {'display': self._fmt(value), 'value': value, 'class': cls}
 
+    def _figure_cell(self, value, figure_type):
+        """Celda de una línea estructurada según su tipo de valor."""
+        if figure_type == 'monetary':
+            return self._money_cell(value)
+        digits = 1 if figure_type == 'percentage' else 2
+        display = formatLang(self.env, value, digits=digits)
+        if figure_type == 'percentage':
+            display = '%s %%' % display
+        cls = ''
+        if not value:
+            cls = 'o_arfr_zero'
+        elif value < 0:
+            cls = 'text-danger'
+        return {'display': display, 'value': value, 'class': cls,
+                'figure_type': figure_type}
+
     def _text_cell(self, text):
         return {'display': text or '', 'value': text or ''}
 
@@ -244,8 +261,9 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 raise UserError('La fecha "Desde" no puede ser posterior a "Hasta".')
         if self._is_structured() and not self._pl_structure():
             raise UserError(
-                'No hay una estructura configurada para este reporte. '
-                'Cree una en Configuración > Reportes Contables.')
+                'No hay una estructura de este reporte disponible para la '
+                'empresa. Cree una, o revise sus empresas asignadas, en '
+                'Configuración > Reportes Contables.')
 
     # ------------------------------------------------------------------
     # Metadatos de columnas (la pantalla, el PDF y el Excel iteran esto)
@@ -384,7 +402,10 @@ class L10nArFinancialReportWizard(models.TransientModel):
             'comparison_date_to': fields.Date.to_string(
                 self.comparison_date_to) or False,
             'currency_symbol': self._currency().symbol,
-            'structure_id': self.structure_id.id or False,
+            'structure_id': (self._pl_structure().id or False)
+            if self._is_structured() else False,
+            'structure_options': self._pl_structure_options()
+            if self._is_structured() else [],
             'analytic_ids': self.analytic_account_ids.ids,
             'analytic_options': self._pl_analytic_options()
             if self.report_type == 'profit_loss' else [],
@@ -847,8 +868,23 @@ class L10nArFinancialReportWizard(models.TransientModel):
         kind = self._structure_kind()
         if self.structure_id and self.structure_id.report_kind == kind:
             return self.structure_id
-        return self.env['l10n_ar.pl.structure'].search(
-            [('report_kind', '=', kind)], limit=1)
+        return self.env['l10n_ar.pl.structure']._default_for(
+            kind, self._structure_company())
+
+    def _structure_company(self):
+        """Empresa que define qué estructura se usa: la activa si está
+        entre las del reporte; si no, la primera de ellas."""
+        companies = self._get_companies()
+        if self.env.company in companies:
+            return self.env.company
+        return companies[0]
+
+    def _pl_structure_options(self):
+        structures = self.env['l10n_ar.pl.structure']._available_for(
+            self._structure_kind(), self._structure_company())
+        current = self._pl_structure()
+        return [{'id': s.id, 'name': s.name}
+                for s in (structures | current)]
 
     def _pl_analytics(self):
         """Subcolumnas analíticas: solo en el Estado de resultados (los
@@ -1059,10 +1095,13 @@ class L10nArFinancialReportWizard(models.TransientModel):
                       if p.strip()]
             for line in acc_lines
         }
-        tag_map = {line.id: set(line.account_tag_ids.ids)
-                   for line in acc_lines}
-        explicit_map = {line.id: set(line.account_ids.ids)
-                        for line in acc_lines}
+        rules = [{
+            'id': line.id,
+            'mode': line.balance_mode,
+            'prefixes': prefix_map[line.id],
+            'account_ids': set(line.account_ids.ids),
+            'tag_ids': set(line.account_tag_ids.ids),
+        } for line in acc_lines]
         modes = set(acc_lines.mapped('balance_mode')) or {'period'}
         # Los saldos acumulados necesitan también la historia previa al span.
         unbounded = bool(modes - {'period'})
@@ -1091,18 +1130,12 @@ class L10nArFinancialReportWizard(models.TransientModel):
                     continue
                 account_c = account.with_company(company)
                 code = account_c.code or ''
-                account_tags = set(account.tag_ids.ids)
-                for line in acc_lines:
-                    # Unión de criterios: prefijo, cuenta puntual o etiqueta.
-                    if (any(code.startswith(p) for p in prefix_map[line.id])
-                            or account.id in explicit_map[line.id]
-                            or (tag_map[line.id]
-                                and account_tags & tag_map[line.id])):
-                        line_accounts[line.id].add(account.id)
-                        matched_here.add(account.id)
-                        acc_info.setdefault(
-                            account.id, (code, account_c.name or ''))
-                        break  # la primera línea (por secuencia) gana
+                for line_id in matching_lines(
+                        rules, code, account.id, set(account.tag_ids.ids)):
+                    line_accounts[line_id].add(account.id)
+                    matched_here.add(account.id)
+                    acc_info.setdefault(
+                        account.id, (code, account_c.name or ''))
             if not matched_here:
                 continue
             # Cuentas por modo de saldo (evita computar acumulados sobre
@@ -1171,10 +1204,14 @@ class L10nArFinancialReportWizard(models.TransientModel):
         currency = self._currency()
         col_specs = self._pl_col_specs()
         pairs = self._pl_variation_pairs()
+        raw_by_line = {}
         values_by_code = {}
-        groups = []
+        formula_lines = {}
         for line in comp['structure'].line_ids:
             raw_vals = {}
+            if line.line_type == 'formula':
+                formula_lines[line.code] = line
+                continue
             if line.line_type == 'title':
                 # Título de sección: sin importes ni detalle.
                 raw_vals = {key: None for key in col_specs}
@@ -1194,26 +1231,39 @@ class L10nArFinancialReportWizard(models.TransientModel):
                     # positivo). Redondear ANTES de las fórmulas para que
                     # los totales cierren.
                     raw_vals[key] = currency.round(sign * raw)
-            else:
-                for key in col_specs:
-                    scope = {code: vals.get(key, 0.0)
-                             for code, vals in values_by_code.items()}
-                    try:
-                        raw = float(safe_eval(
-                            line.formula or '0', scope, nocopy=True))
-                        raw_vals[key] = currency.round(raw)
-                    except Exception:
-                        raw_vals[key] = None
-            values_by_code[line.code] = {
-                key: (value or 0.0) for key, value in raw_vals.items()}
+            raw_by_line[line.id] = raw_vals
+            values_by_code[line.code] = raw_vals
+
+        # Las fórmulas se calculan después, en orden de dependencias: pueden
+        # usar líneas que están más abajo.
+        rounders = {
+            code: (currency.round if line.figure_type == 'monetary'
+                   else (lambda value: round(value, 4)))
+            for code, line in formula_lines.items()
+        }
+        results = evaluate_formulas(
+            {code: line.formula for code, line in formula_lines.items()},
+            values_by_code, list(col_specs),
+            lambda expr, scope: safe_eval(expr, scope),
+            rounders)
+        for code, line in formula_lines.items():
+            raw_by_line[line.id] = results[code]
+
+        groups = []
+        for line in comp['structure'].line_ids:
+            raw_vals = raw_by_line[line.id]
+            figure = line.figure_type if line.line_type == 'formula' \
+                else 'monetary'
             values = {
-                key: (self._money_cell(value) if value is not None
+                key: (self._figure_cell(value, figure) if value is not None
                       else {'display': '', 'value': None})
                 for key, value in raw_vals.items()
             }
             for key_v, key_cur, key_prev in pairs:
-                values[key_v] = self._pct_cell(
-                    raw_vals.get(key_cur), raw_vals.get(key_prev))
+                # La variación % de un porcentaje confunde: se deja vacía.
+                values[key_v] = {'display': '', 'value': None} \
+                    if figure == 'percentage' else self._pct_cell(
+                        raw_vals.get(key_cur), raw_vals.get(key_prev))
             groups.append({
                 'key': line.id,
                 'name': line.name,

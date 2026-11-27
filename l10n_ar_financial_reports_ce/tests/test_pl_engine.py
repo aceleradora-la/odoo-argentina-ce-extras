@@ -1,0 +1,94 @@
+# -*- coding: utf-8 -*-
+from odoo.tests.common import BaseCase, tagged
+from odoo.tools.safe_eval import safe_eval
+
+from odoo.addons.l10n_ar_financial_reports_ce.reports.pl_engine import (
+    evaluate_formulas,
+    matching_lines,
+    pick_structure,
+)
+
+
+def _evaluate(expression, scope):
+    # Misma llamada que el wizard: la firma de safe_eval cambió en 19.
+    return safe_eval(expression, scope)
+
+
+def _money(value):
+    return round(value, 2)
+
+
+def _ratio(value):
+    return round(value, 4)
+
+
+def _rule(line_id, mode, prefixes=(), accounts=(), tags=()):
+    return {'id': line_id, 'mode': mode, 'prefixes': list(prefixes),
+            'account_ids': set(accounts), 'tag_ids': set(tags)}
+
+
+@tagged('post_install', '-at_install')
+class TestPlEngine(BaseCase):
+
+    def _run(self, formulas, values, ratios=()):
+        rounders = {code: _ratio if code in ratios else _money
+                    for code in formulas}
+        return evaluate_formulas(
+            formulas, values, ['p0', 'p1'], _evaluate, rounders)
+
+    def test_total_above_its_lines(self):
+        results = self._run(
+            {'ING': 'ALO + AYB', 'GOI': 'ING + COS'},
+            {'ALO': {'p0': 600.0, 'p1': 100.0},
+             'AYB': {'p0': 400.0, 'p1': 50.0},
+             'COS': {'p0': -300.0, 'p1': -150.0}})
+        self.assertEqual(results['ING'], {'p0': 1000.0, 'p1': 150.0})
+        self.assertEqual(results['GOI'], {'p0': 700.0, 'p1': 0.0})
+
+    def test_percentage_uses_a_formula_defined_later(self):
+        results = self._run(
+            {'PORC': 'GOP / ING * 100', 'GOP': 'ING + GAS'},
+            {'ING': {'p0': 3.0, 'p1': 0.0}, 'GAS': {'p0': -1.0, 'p1': -5.0}},
+            ratios=('PORC',))
+        self.assertEqual(results['PORC']['p0'], 66.6667)
+        # División por cero: sin resultado, no un error.
+        self.assertIsNone(results['PORC']['p1'])
+        self.assertEqual(results['GOP']['p1'], -5.0)
+
+    def test_cycle_and_unknown_code_leave_cells_empty(self):
+        results = self._run(
+            {'A': 'B + 1', 'B': 'A + 1', 'C': 'NOEXISTE + 1',
+             'D': 'X * 2', 'E': 'C + X', 'F': 'X +'},
+            {'X': {'p0': 10.0, 'p1': 10.0}})
+        for code in ('A', 'B', 'C', 'F'):
+            self.assertIsNone(results[code]['p0'], code)
+        self.assertEqual(results['D']['p0'], 20.0)
+        # Quien depende de una celda vacía la toma como cero.
+        self.assertEqual(results['E']['p0'], 10.0)
+
+    def test_values_are_not_modified(self):
+        values = {'X': {'p0': 1.0, 'p1': None}}
+        results = self._run({'Y': 'X + 1'}, values)
+        self.assertEqual(values, {'X': {'p0': 1.0, 'p1': None}})
+        self.assertEqual(results['Y'], {'p0': 2.0, 'p1': 1.0})
+
+    def test_same_mode_first_line_wins(self):
+        rules = [_rule(1, 'period', prefixes=['5.01']),
+                 _rule(2, 'period', tags=[7])]
+        self.assertEqual(matching_lines(rules, '5.01.101', 1, {7}), [1])
+        self.assertEqual(matching_lines(rules, '4.01.101', 1, {7}), [2])
+        self.assertEqual(matching_lines(rules, '4.01.101', 1, set()), [])
+
+    def test_different_modes_share_accounts(self):
+        rules = [_rule(1, 'cumulative', prefixes=['1']),
+                 _rule(2, 'before_fy', prefixes=['4', '5']),
+                 _rule(3, 'fy', prefixes=['4', '5'])]
+        self.assertEqual(matching_lines(rules, '4.01.101', 9, set()), [2, 3])
+
+    def test_structure_of_the_closest_company(self):
+        candidates = [(10, set()), (20, {1}), (30, {5})]
+        # cadena: empresa activa -> raíz
+        self.assertEqual(pick_structure(candidates, [38, 35, 5, 1]), 30)
+        self.assertEqual(pick_structure(candidates, [3, 2, 1]), 20)
+        self.assertEqual(pick_structure(candidates, [71]), 10)
+        self.assertFalse(pick_structure([(20, {1})], [71]))
