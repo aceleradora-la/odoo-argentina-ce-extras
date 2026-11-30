@@ -52,6 +52,13 @@ vez en la barra) y, al comparar períodos, se puede sumar una columna de
   ejemplo, resultado del ejercicio y no asignados en la Hoja de balance).
   Entre líneas con el mismo saldo, la toma la primera.
 
+### Cambio de empresas
+
+Si se cambian las empresas marcadas con el reporte abierto, al recargar se
+actualiza con las nuevas y conserva el resto de los filtros. Se quitan las
+cuentas analíticas de empresas desmarcadas y, si el reporte elegido no está
+disponible para la empresa activa, se abre el que le corresponde.
+
 ### Detalle y vuelta al reporte
 
 Al hacer clic en un importe, la lista de apuntes muestra **Balance** (Debe y

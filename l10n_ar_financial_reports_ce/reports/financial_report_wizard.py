@@ -204,6 +204,37 @@ class L10nArFinancialReportWizard(models.TransientModel):
         if vals:
             self.write(vals)
 
+    def _sync_with_company_switcher(self):
+        """Al retomar un reporte después de cambiar las empresas marcadas
+        (Odoo recarga la página), el reporte pasa a usar las actuales. Los
+        demás filtros se conservan.
+
+        Solo si ya se había visto en pantalla con otras: un reporte recién
+        creado respeta las empresas con las que se pidió."""
+        if not self.env.context.get('allowed_company_ids'):
+            return
+        seen = set(self.sudo().screen_company_ids.ids)
+        if not seen:
+            return
+        companies = self.env.companies
+        if seen != set(companies.ids):
+            vals = {'company_ids': [(6, 0, companies.ids)]}
+            # Cuentas analíticas de una empresa que se desmarcó.
+            analytics = self.sudo().analytic_account_ids
+            if analytics:
+                kept = [a.id for a in analytics
+                        if not a.company_id or a.company_id.id in companies.ids]
+                if len(kept) != len(analytics):
+                    vals['analytic_account_ids'] = [(6, 0, kept)]
+            self.write(vals)
+        # Un reporte elegido a mano puede no corresponder a la empresa
+        # activa: se vuelve al que le toca por defecto.
+        if self._is_structured() and self.structure_id:
+            available = self.env['l10n_ar.pl.structure']._available_for(
+                self._structure_kind(), self._structure_company())
+            if self.structure_id not in available:
+                self.write({'structure_id': False})
+
     def _in_screen_companies(self):
         """El reporte en el mismo contexto de empresas que la pantalla, para
         que PDF y Excel muestren lo mismo. Odoo rechaza el contexto si el
@@ -484,6 +515,8 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 # (ej. rango mensual del Estado de resultados).
                 ctx['default_report_type'] = report_type
             wizard = self.with_context(**ctx).create(vals)
+        else:
+            wizard._sync_with_company_switcher()
         data = wizard.get_report_data()
         data['wizard_id'] = wizard.id
         return data
