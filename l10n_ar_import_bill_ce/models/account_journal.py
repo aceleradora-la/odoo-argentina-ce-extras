@@ -161,6 +161,10 @@ class AccountJournal(models.Model):
             df.columns = df.iloc[0]
             df = df[1:].reset_index(drop=True)
 
+            # Descartar filas vacías (p.ej. filas en blanco al final del export):
+            # un comprobante real siempre tiene Punto de Venta y Número Desde.
+            df = df.dropna(subset=["Punto de Venta", "Número Desde"]).reset_index(drop=True)
+
             # Optimización: Convertir todas las fechas de una vez usando vectorización de pandas
             df["Fecha"] = pd.to_datetime(df["Fecha"], dayfirst=True).dt.date
 
@@ -175,8 +179,17 @@ class AccountJournal(models.Model):
                 type_column = "Tipo Doc. Emisor"
                 name_column = "Denominación Emisor"
 
-            # Optimización: Convertir VAT a string de una vez
-            df[vat_column] = df[vat_column].astype(int).astype(str)
+            # Optimización: Convertir VAT a string de una vez.
+            # En ventas el Nro. de documento del receptor puede venir vacío
+            # (Consumidor Final sin CUIT/DNI): lo tratamos como 0 en lugar de
+            # romper con "cannot convert float NaN to integer". Usamos int64 para
+            # soportar los 11 dígitos del CUIT sin overflow.
+            df[vat_column] = (
+                pd.to_numeric(df[vat_column], errors="coerce")
+                .fillna(0)
+                .astype("int64")
+                .astype(str)
+            )
 
             # Optimización: Generar número de factura usando vectorización
             df["Punto de Venta"] = df["Punto de Venta"].astype(int)
