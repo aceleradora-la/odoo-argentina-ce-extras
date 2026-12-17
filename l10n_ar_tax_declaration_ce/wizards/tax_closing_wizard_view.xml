@@ -8,11 +8,14 @@
                 <sheet>
                     <div class="alert alert-info" role="alert">
                         Se generará un asiento <strong>en borrador</strong> que revierte los
-                        saldos de las cuentas de IVA del período contra la cuenta de saldo
-                        a pagar / a favor. Si <strong>Arrastrar saldo a favor</strong> está
-                        activo, también se netea el saldo a favor acumulado de períodos
-                        anteriores (cierre los períodos en orden). Revise el asiento antes
-                        de publicarlo.
+                        saldos de las cuentas de IVA del período y los liquida como en la
+                        F.2051: el <strong>saldo técnico</strong> (débito menos crédito) y la
+                        <strong>libre disponibilidad</strong> (percepciones y retenciones, que
+                        solo se usan contra el saldo a pagar) van en cuentas separadas. Cierre
+                        los períodos en orden y revise el asiento antes de publicarlo.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not draft_closing_warning">
+                        <field name="draft_closing_warning" nolabel="1" readonly="1"/>
                     </div>
                     <group>
                         <group>
@@ -20,6 +23,8 @@
                             <field name="date_to"/>
                             <field name="scope" widget="radio"/>
                             <field name="carryover_favor"/>
+                            <field name="include_draft_closings"
+                                   invisible="not carryover_favor or not draft_closing_warning"/>
                         </group>
                         <group>
                             <!-- Siempre presente (invisible): los dominios check_company
@@ -30,6 +35,10 @@
                             <field name="partner_id"/>
                             <field name="payable_account_id"/>
                             <field name="receivable_account_id"/>
+                            <field name="free_balance_account_id"
+                                   invisible="scope != 'vat_perceptions'"/>
+                            <field name="perception_account_ids" widget="many2many_tags"
+                                   invisible="scope != 'vat_perceptions'"/>
                         </group>
                     </group>
                 </sheet>
