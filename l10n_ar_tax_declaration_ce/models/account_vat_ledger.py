@@ -150,19 +150,24 @@ class AccountVatLedger(models.Model):
                 open_lines = rec._get_tax_closing_open_lines()
                 if open_lines:
                     rec.tax_closing_payment_state = "to_pay"
-                elif move.line_ids.filtered(
-                    lambda x: x.account_id.account_type in ("liability_payable", "asset_receivable")
-                ):
+                elif rec._get_tax_closing_debt_lines():
                     rec.tax_closing_payment_state = "paid"
                 else:
                     rec.tax_closing_payment_state = "nothing"
 
-    def _get_tax_closing_open_lines(self):
+    def _get_tax_closing_debt_lines(self):
+        """Líneas del cierre que se cancelan con un pago o cobro. La cuenta de
+        saldo técnico puede ser "a cobrar", pero sus movimientos (sin partner)
+        son arrastre del saldo a favor y no una deuda."""
         self.ensure_one()
         return self.tax_closing_move_id.line_ids.filtered(
-            lambda r: not r.reconciled
-            and r.account_id.account_type in ("liability_payable", "asset_receivable")
+            lambda r: r.account_id.account_type == "liability_payable"
+            or (r.account_id.account_type == "asset_receivable" and r.partner_id)
         )
+
+    def _get_tax_closing_open_lines(self):
+        self.ensure_one()
+        return self._get_tax_closing_debt_lines().filtered(lambda r: not r.reconciled)
 
     def action_pay_tax_closing(self):
         """Abre el wizard de pago imputado contra la deuda del asiento de cierre.
