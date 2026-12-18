@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <!-- Link "Actualizar desde ARCA" debajo del CUIT, como en Enterprise. -->
+    <record id="view_partner_form_update_from_arca" model="ir.ui.view">
+        <field name="name">res.partner.form.update.from.arca</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='vat']" position="after">
+                <span>
+                    <button name="button_update_partner_data_from_afip"
+                            string="Actualizar desde ARCA"
+                            class="oe_link oe_inline"
+                            type="object"
+                            invisible="not vat or (not is_company and parent_id)"/>
+                </span>
+            </xpath>
+        </field>
+    </record>
+</odoo>
