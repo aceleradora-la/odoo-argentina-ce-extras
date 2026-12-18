@@ -1,6 +1,6 @@
 {
     "name": "Padrón ARCA - getPersona_v2 (Community)",
-    "version": "19.0.4.2.1",
+    "version": "19.0.5.0.0",
     "category": "Localization/Argentina",
     "author": "Aceleradora LA",
     "website": "https://github.com/aceleradora-la/odoo-argentina-ce-extras",
@@ -15,6 +15,7 @@
     ],
     "data": [
         "views/res_partner_update_from_padron_wizard_view.xml",
+        "views/res_partner_view.xml",
     ],
     "installable": True,
     "auto_install": False,

@@ -49,6 +49,26 @@ class ResPartner(models.Model):
     # afip.activity / afip.tax los provee l10n_ar_ux; acá solo los poblamos.
 
     # ------------------------------------------------------------------
+    # Botón "Actualizar desde ARCA" (link debajo del CUIT, estilo Enterprise)
+    # ------------------------------------------------------------------
+    def button_update_partner_data_from_afip(self):
+        self.ensure_one()
+        wiz = (
+            self.env["res.partner.update.from.padron.wizard"]
+            .with_context(active_ids=self.ids, active_model=self._name)
+            .create({})
+        )
+        wiz.change_partner()
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Actualizar desde ARCA"),
+            "res_model": "res.partner.update.from.padron.wizard",
+            "res_id": wiz.id,
+            "view_mode": "form",
+            "target": "new",
+        }
+
+    # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
     @api.model
