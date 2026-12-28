@@ -58,7 +58,12 @@ class ResPartner(models.Model):
             .with_context(active_ids=self.ids, active_model=self._name)
             .create({})
         )
-        wiz.change_partner()
+        # Abrimos la pantalla inicial ("option") en lugar de saltar directo a
+        # los resultados, para que el usuario pueda elegir "Nombre Propio" vs
+        # MAYÚSCULAS (campo title_case) antes de consultar ARCA, igual que el
+        # flujo del wizard por menú. La consulta se dispara luego al apretar
+        # "Actualizar con revisión manual" / "Actualizar automáticamente".
+        wiz.write({"state": "option"})
         return {
             "type": "ir.actions.act_window",
             "name": _("Actualizar desde ARCA"),
