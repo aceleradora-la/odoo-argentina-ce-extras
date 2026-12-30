@@ -6,6 +6,7 @@
 # (detalle por grupo, lazy) alimentan la pantalla OWL, el PDF QWeb y el Excel
 # (controlador HTTP). No duplicar la lógica en otro lado.
 
+import logging
 from collections import defaultdict
 from datetime import timedelta
 
@@ -19,11 +20,27 @@ from odoo.tools.safe_eval import safe_eval
 from .pl_engine import (
     evaluate_formulas,
     matching_lines,
+    previous_periods,
     selected_share,
     share_of_base,
     top_level_ids,
     total_specs,
 )
+from .report_prefs import (
+    ANALYTIC_REPORTS,
+    COLUMN_REPORTS,
+    PERIOD_REPORTS,
+    SIMPLE_FIELDS,
+    STRUCTURE_REPORTS,
+    clean_column_keys,
+    clean_ids,
+    clean_simple_values,
+    merge_snapshot,
+    period_kind,
+    period_range,
+)
+
+_logger = logging.getLogger(__name__)
 
 # Tipos de cuenta que NO arrastran saldo inicial de ejercicios anteriores
 # (resultados): su saldo inicial arranca en el inicio del ejercicio fiscal.
@@ -116,12 +133,15 @@ class L10nArFinancialReportWizard(models.TransientModel):
              'corresponde a la empresa activa.')
     comparison_mode = fields.Selection([
         ('none', 'Sin comparación'),
+        ('ytd', 'Año a la fecha'),
         ('previous_period', 'Períodos anteriores'),
         ('same_last_year', 'Mismo período años anteriores'),
         ('custom', 'Fechas personalizadas'),
     ], string='Comparación', required=True, default='none')
     comparison_periods = fields.Integer(
-        string='Períodos a comparar', default=1)
+        string='Períodos a comparar', default=1,
+        help='"Año a la fecha" no lo usa: muestra todos los períodos del '
+             'ejercicio hasta el elegido (con un mes, mes a mes).')
     comparison_date_from = fields.Date(string='Comparar desde')
     comparison_date_to = fields.Date(string='Comparar hasta')
     period_order = fields.Selection([
@@ -161,7 +181,9 @@ class L10nArFinancialReportWizard(models.TransientModel):
             res['date_to'] = fy['date_to']
         if 'date_at' in fields_list and not res.get('date_at'):
             res['date_at'] = today
-        # Reportes estructurados: por defecto el mes actual, sin comparación.
+        # Reportes estructurados: por defecto el mes actual. El Estado de
+        # resultados abre el año a la fecha, mes a mes y con su total; la
+        # Hoja de balance, sin comparación.
         report_type = res.get('report_type') or \
             self.env.context.get('default_report_type')
         if report_type in ('profit_loss', 'balance_sheet'):
@@ -172,7 +194,122 @@ class L10nArFinancialReportWizard(models.TransientModel):
                 res['date_from'] = month_start
             if 'date_to' in fields_list:
                 res['date_to'] = month_end
+        if report_type == 'profit_loss':
+            if 'comparison_mode' in fields_list:
+                res['comparison_mode'] = 'ytd'
+            if 'period_order' in fields_list:
+                res['period_order'] = 'asc'
+        # Lo que el usuario dejó elegido la última vez en este reporte.
+        if report_type and not self.env.context.get('arfr_no_preferences'):
+            res.update(self._remembered_defaults(
+                report_type, fields_list, today))
         return res
+
+    # ------------------------------------------------------------------
+    # Filtros recordados por usuario (ver report_prefs.py)
+    # ------------------------------------------------------------------
+    @api.model
+    def _remembered_defaults(self, report_type, fields_list, today):
+        """Valores por defecto tomados de la última vez que el usuario usó
+        el reporte, descartando lo que ya no vale (registros borrados,
+        estructura de otra empresa, opciones que ya no existen)."""
+        saved = self.env['l10n_ar.financial.report.preference']._load(
+            report_type)
+        if not saved:
+            return {}
+        selections = {
+            name: tuple(dict(self._fields[name].selection))
+            for name, kind in SIMPLE_FIELDS.get(report_type, {}).items()
+            if kind == 'selection'
+        }
+        vals = clean_simple_values(report_type, saved, selections)
+        company = self.env.company
+        if report_type in PERIOD_REPORTS:
+            fiscal_year = company.compute_fiscalyear_dates(today)
+            current = period_range(
+                saved.get('period_kind'), today,
+                (fiscal_year['date_from'], fiscal_year['date_to']))
+            if current:
+                vals['date_from'], vals['date_to'] = current
+        if report_type in STRUCTURE_REPORTS and saved.get('structure_id'):
+            kind = 'balance_sheet' if report_type == 'balance_sheet' \
+                else 'profit_loss'
+            available = self.env['l10n_ar.pl.structure']._available_for(
+                kind, company)
+            if saved['structure_id'] in available.ids:
+                vals['structure_id'] = saved['structure_id']
+        if report_type in ANALYTIC_REPORTS:
+            analytics = self.env['account.analytic.account'].sudo().browse(
+                clean_ids(saved.get('analytic_account_ids'))).exists()
+            allowed = self.env.companies.ids
+            kept = [a.id for a in analytics
+                    if not a.company_id or a.company_id.id in allowed]
+            if kept:
+                vals['analytic_account_ids'] = [(6, 0, kept)]
+        if report_type in COLUMN_REPORTS \
+                and isinstance(saved.get('hidden_column_keys'), str):
+            vals['hidden_column_keys'] = saved['hidden_column_keys'] or False
+        return {name: value for name, value in vals.items()
+                if name in fields_list}
+
+    def _remember_filters(self):
+        """Guarda lo elegido para la próxima vez que el usuario abra este
+        reporte. Es una comodidad: si falla, el reporte sigue."""
+        self.ensure_one()
+        report_type = self.report_type
+        snapshot = {name: self[name]
+                    for name in SIMPLE_FIELDS.get(report_type, {})}
+        if report_type in PERIOD_REPORTS and self.date_from:
+            fiscal_year = self.env.company.compute_fiscalyear_dates(
+                self.date_from)
+            snapshot['period_kind'] = period_kind(
+                self.date_from, self.date_to,
+                (fiscal_year['date_from'], fiscal_year['date_to']))
+        if report_type in STRUCTURE_REPORTS:
+            snapshot['structure_id'] = self.structure_id.id or False
+        if report_type in ANALYTIC_REPORTS:
+            snapshot['analytic_account_ids'] = self.analytic_account_ids.ids
+        if report_type in COLUMN_REPORTS:
+            snapshot['hidden_column_keys'] = self.hidden_column_keys or ''
+        Preference = self.env['l10n_ar.financial.report.preference']
+        try:
+            with self.env.cr.savepoint():
+                Preference._store(report_type, merge_snapshot(
+                    Preference._load(report_type), snapshot))
+        except Exception:
+            _logger.warning(
+                'No se pudieron recordar los filtros del reporte %s',
+                report_type, exc_info=True)
+
+    def set_hidden_columns(self, hidden_column_keys):
+        """Columnas que la pantalla oculta: se recuerdan para la próxima."""
+        self.ensure_one()
+        self.write({'hidden_column_keys': hidden_column_keys or False})
+        self._remember_filters()
+        return True
+
+    def reset_filters(self):
+        """Olvida lo recordado para este reporte y lo deja con sus valores
+        por defecto, con las mismas empresas."""
+        self.ensure_one()
+        self.env['l10n_ar.financial.report.preference']._forget(
+            self.report_type)
+        names = sorted(set(SIMPLE_FIELDS.get(self.report_type, {})) | {
+            'date_from', 'date_to', 'date_at', 'comparison_date_from',
+            'comparison_date_to', 'structure_id', 'analytic_account_ids',
+            'hidden_column_keys', 'filter_text',
+        })
+        defaults = self.with_context(
+            default_report_type=self.report_type,
+            arfr_no_preferences=True).default_get(names)
+        vals = {}
+        for name in names:
+            if self._fields[name].type == 'many2many':
+                vals[name] = [(5, 0, 0)]
+            else:
+                vals[name] = defaults.get(name, False)
+        self.write(vals)
+        return self.get_report_data()
 
     # ------------------------------------------------------------------
     # Helpers de formato / dominio
@@ -496,6 +633,9 @@ class L10nArFinancialReportWizard(models.TransientModel):
         columns = self._get_columns()
         header['columns'] = columns
         header['column_groups'] = self._column_groups(columns)
+        header['hidden_column_keys'] = clean_column_keys(
+            self.hidden_column_keys, [col['key'] for col in columns]) \
+            if self.report_type in COLUMN_REPORTS else ''
         return {'header': header, 'groups': groups, 'totals': totals}
 
     @api.model
@@ -606,6 +746,7 @@ class L10nArFinancialReportWizard(models.TransientModel):
             vals['analytic_account_ids'] = [(6, 0, ids)]
         if vals:
             self.write(vals)
+            self._remember_filters()
         return self.get_report_data()
 
     # ------------------------------------------------------------------
@@ -1026,19 +1167,13 @@ class L10nArFinancialReportWizard(models.TransientModel):
         n = max(self.comparison_periods or 0, 0)
         periods = [(df, dt)]
         if self.comparison_mode == 'previous_period':
-            whole_months = df.day == 1 and (dt + timedelta(days=1)).day == 1
-            if whole_months:
-                months = (dt.year - df.year) * 12 + (dt.month - df.month) + 1
-                for i in range(1, n + 1):
-                    ndf = df - relativedelta(months=months * i)
-                    ndt = df - relativedelta(months=months * (i - 1)) - \
-                        timedelta(days=1)
-                    periods.append((ndf, ndt))
-            else:
-                span = (dt - df).days + 1
-                for i in range(1, n + 1):
-                    ndt = df - timedelta(days=span * (i - 1) + 1)
-                    periods.append((ndt - timedelta(days=span - 1), ndt))
+            periods += previous_periods(df, dt, count=n)
+        elif self.comparison_mode == 'ytd':
+            # Año a la fecha: los períodos anteriores del mismo ejercicio
+            # (con un mes elegido, mes a mes desde que empezó).
+            fy_start = self._main_company().compute_fiscalyear_dates(
+                dt)['date_from']
+            periods += previous_periods(df, dt, not_before=fy_start)
         elif self.comparison_mode == 'same_last_year':
             for i in range(1, n + 1):
                 periods.append((df - relativedelta(years=i),
@@ -1100,11 +1235,12 @@ class L10nArFinancialReportWizard(models.TransientModel):
     def _pl_total_specs(self):
         """{clave_total: [claves que suma]}; vacío si no corresponde.
 
-        Solo Estado de resultados comparando períodos anteriores (contiguos).
+        Solo Estado de resultados comparando períodos contiguos (períodos
+        anteriores o año a la fecha, donde el total es el acumulado).
         En la Hoja de balance los saldos son acumulados y sumarlos no tiene
         sentido; tampoco sumar años o fechas sueltas."""
         if (self.report_type != 'profit_loss' or not self.show_period_total
-                or self.comparison_mode != 'previous_period'):
+                or self.comparison_mode not in ('previous_period', 'ytd')):
             return {}
         count = len(self._pl_periods())
         lines = self._pl_structure().line_ids

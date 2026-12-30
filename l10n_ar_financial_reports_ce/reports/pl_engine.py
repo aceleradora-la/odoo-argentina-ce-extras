@@ -3,6 +3,48 @@
 # para poder probarla aislada.
 
 import ast
+from datetime import date, timedelta
+
+# Tope de períodos comparados, por si el rango base es de pocos días.
+MAX_PREVIOUS_PERIODS = 60
+
+
+def _first_of_month(day, months):
+    """Primer día del mes que está `months` meses después (o antes)."""
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return date(year, month + 1, 1)
+
+
+def previous_periods(date_from, date_to, count=None, not_before=None):
+    """Períodos anteriores y contiguos a un rango, del mismo largo, del más
+    reciente al más antiguo.
+
+    Un rango de meses completos retrocede por meses (marzo -> febrero, un
+    trimestre -> el trimestre anterior); cualquier otro, por días.
+
+    :param count: cuántos devolver ("N períodos anteriores").
+    :param not_before: no devolver períodos que empiecen antes de esa fecha
+        ("año a la fecha": los anteriores dentro del mismo ejercicio).
+    """
+    limit = MAX_PREVIOUS_PERIODS if count is None \
+        else min(max(count, 0), MAX_PREVIOUS_PERIODS)
+    one_day = timedelta(days=1)
+    whole_months = date_from.day == 1 and (date_to + one_day).day == 1
+    months = (date_to.year - date_from.year) * 12 \
+        + (date_to.month - date_from.month) + 1
+    span = (date_to - date_from).days + 1
+    periods = []
+    for i in range(1, limit + 1):
+        if whole_months:
+            start = _first_of_month(date_from, -months * i)
+            end = _first_of_month(date_from, -months * (i - 1)) - one_day
+        else:
+            end = date_from - timedelta(days=span * (i - 1) + 1)
+            start = end - timedelta(days=span - 1)
+        if not_before and start < not_before:
+            break
+        periods.append((start, end))
+    return periods
 
 
 def formula_names(expression):

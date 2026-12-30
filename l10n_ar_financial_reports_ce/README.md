@@ -65,12 +65,35 @@ Al hacer clic en un importe, la lista de apuntes muestra **Balance** (Debe y
 Haber quedan como columnas opcionales). Al volver por la ruta de navegación,
 el reporte conserva filtros, filas desplegadas, buscador, columnas ocultas y
 posición. Se recuerda por pestaña, mientras el reporte temporal exista en el
-servidor. Entrar desde el menú abre el reporte con sus valores por defecto.
+servidor. Entrar desde el menú abre el reporte como se dejó la última vez
+(ver *Filtros recordados*).
+
+### Año a la fecha
+
+La comparación **Año a la fecha** muestra todos los períodos del ejercicio
+fiscal hasta el elegido: con un mes, mes a mes desde que empezó el ejercicio;
+con un trimestre, trimestre a trimestre. Es como abre el Estado de resultados
+(en orden ascendente y con el Total, que ahí es el acumulado del año). La
+Hoja de balance abre sin comparación.
+
+### Filtros recordados
+
+Cada reporte recuerda, por usuario y por empresa activa, lo que se dejó
+elegido: comparación, orden, variación, % sobre ventas, total de períodos,
+estructura, cuentas analíticas, asientos registrados o todos, tipo de cuenta,
+sin conciliar, antigüedad y, en los libros mayores y los vencidos, las
+columnas ocultas. La próxima vez que se entra desde el menú abre así.
+
+Las fechas se recuerdan por **tipo de período**: si se dejó un mes, un
+trimestre o un año, abre el vigente. Las fechas personalizadas (del período o
+de la comparación) y el texto del buscador no se recuerdan. Los reportes de
+vencidos abren siempre a hoy. *Restablecer filtros*, en las opciones de la
+barra, olvida lo recordado para ese reporte.
 
 ### Total de los períodos
 
-En el Estado de resultados, al comparar **períodos anteriores**, se agrega al
-final el grupo *Total*, que suma los períodos mostrados (con subcolumnas
+En el Estado de resultados, al comparar **períodos anteriores** o el **año a
+la fecha**, se agrega al final el grupo *Total*, que suma los períodos mostrados (con subcolumnas
 analíticas, una por cuenta y su total). Los porcentajes del Total se calculan
 sobre los importes sumados. Se oculta desde el menú de comparación. No aplica
 a la Hoja de balance ni a las otras comparaciones.

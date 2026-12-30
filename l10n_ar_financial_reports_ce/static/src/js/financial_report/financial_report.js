@@ -132,8 +132,10 @@ export class ArFinancialReport extends Component {
     async _restoreViewState() {
         const saved = this.restoreView;
         if (!saved || saved.wizardId !== this.wizardId) {
-            // El wizard guardado ya no existe: se creó uno con defaults.
+            // Reporte recién abierto (o el guardado ya no existe): arranca
+            // con las columnas que el usuario dejó ocultas la última vez.
             this.restoreView = null;
+            this._applyRememberedColumns();
             return;
         }
         this.state.filterText = saved.filterText || "";
@@ -144,6 +146,29 @@ export class ArFinancialReport extends Component {
             this.state.lines = await this._callWizard("get_group_lines", [keys]);
             this.state.expanded = Object.fromEntries(keys.map((k) => [k, true]));
         }
+    }
+
+    // --- columnas recordadas entre sesiones -----------------------------
+    /** El servidor recuerda, por usuario y reporte, las columnas ocultas
+     *  (no en los estructurados: ahí dependen de los períodos comparados). */
+    _applyRememberedColumns() {
+        const hidden = {};
+        const keys = (this.header && this.header.hidden_column_keys) || "";
+        for (const key of keys.split(",")) {
+            if (key) {
+                hidden[key] = true;
+            }
+        }
+        this.state.hiddenCols = hidden;
+    }
+    _rememberColumns() {
+        if (this.isPl) {
+            return;
+        }
+        const hidden = Object.keys(this.state.hiddenCols)
+            .filter((k) => this.state.hiddenCols[k]);
+        this._callWizard("set_hidden_columns", [hidden.join(",")])
+            .catch((error) => this._notifyError(error));
     }
 
     _contentEl() {
@@ -332,6 +357,9 @@ export class ArFinancialReport extends Component {
     get comparisonLabel() {
         const h = this.header;
         const n = h.comparison_periods || 0;
+        if (h.comparison_mode === "ytd") {
+            return "Comparación: año a la fecha";
+        }
         if (h.comparison_mode === "previous_period") {
             return `Comparación: ${n} ${n === 1 ? "período anterior" : "períodos anteriores"}`;
         }
@@ -516,6 +544,7 @@ export class ArFinancialReport extends Component {
         for (const key of group.keys) {
             this.state.hiddenCols[key] = hide;
         }
+        this._rememberColumns();
     }
     /** Planes analíticos presentes en las opciones (para el filtro). */
     get analyticPlans() {
@@ -600,9 +629,11 @@ export class ArFinancialReport extends Component {
 
     toggleColumn(key) {
         this.state.hiddenCols[key] = !this.state.hiddenCols[key];
+        this._rememberColumns();
     }
     showAllColumns() {
         this.state.hiddenCols = {};
+        this._rememberColumns();
     }
 
     // --- celdas ---------------------------------------------------------
@@ -731,6 +762,24 @@ export class ArFinancialReport extends Component {
     }
     async updateFilter(field, value) {
         return this.updateFilters({ [field]: value });
+    }
+    /** Olvida lo recordado para este reporte y vuelve a sus valores por
+     *  defecto. */
+    async resetFilters() {
+        this.closeMenus();
+        this.state.loading = true;
+        try {
+            const data = await this._callWizard("reset_filters", []);
+            this._setData(data);
+            this.state.lines = {};
+            this.state.expanded = {};
+            this.state.hiddenCols = {};
+            this.state.filterText = "";
+        } catch (error) {
+            this._notifyError(error);
+        } finally {
+            this.state.loading = false;
+        }
     }
 
     // --- selector de período (Mes / Trimestre / Año / Personalizado) ----
