@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+from datetime import date
+
 from odoo.tests.common import BaseCase, tagged
 from odoo.tools.safe_eval import safe_eval
 
@@ -10,6 +12,7 @@ from odoo.addons.l10n_ar_financial_reports_ce.reports.pl_engine import (
     evaluate_formulas,
     matching_lines,
     pick_structure,
+    previous_periods,
     selected_share,
     top_level_ids,
 )
@@ -142,3 +145,43 @@ class TestPlEngine(BaseCase):
         self.assertEqual(pick_structure(candidates, [3, 2, 1]), 20)
         self.assertEqual(pick_structure(candidates, [71]), 10)
         self.assertFalse(pick_structure([(20, {1})], [71]))
+
+    def test_previous_periods(self):
+        # Meses completos: retrocede por meses, también cruzando de año.
+        self.assertEqual(
+            previous_periods(date(2026, 1, 1), date(2026, 1, 31), count=2),
+            [(date(2025, 12, 1), date(2025, 12, 31)),
+             (date(2025, 11, 1), date(2025, 11, 30))])
+        # Un trimestre retrocede por trimestres.
+        self.assertEqual(
+            previous_periods(date(2026, 7, 1), date(2026, 9, 30), count=1),
+            [(date(2026, 4, 1), date(2026, 6, 30))])
+        # Cualquier otro rango, por días.
+        self.assertEqual(
+            previous_periods(date(2026, 3, 5), date(2026, 3, 14), count=1),
+            [(date(2026, 2, 23), date(2026, 3, 4))])
+        self.assertEqual(
+            previous_periods(date(2026, 3, 1), date(2026, 3, 31), count=0),
+            [])
+
+    def test_year_to_date_periods(self):
+        # Diciembre: los once meses anteriores del ejercicio.
+        periods = previous_periods(
+            date(2026, 12, 1), date(2026, 12, 31),
+            not_before=date(2026, 1, 1))
+        self.assertEqual(len(periods), 11)
+        self.assertEqual(periods[-1], (date(2026, 1, 1), date(2026, 1, 31)))
+        # El primer mes del ejercicio no tiene anteriores.
+        self.assertEqual(previous_periods(
+            date(2026, 1, 1), date(2026, 1, 31),
+            not_before=date(2026, 1, 1)), [])
+        # Ejercicio que empieza en julio.
+        self.assertEqual(
+            [start for start, _end in previous_periods(
+                date(2026, 9, 1), date(2026, 9, 30),
+                not_before=date(2026, 7, 1))],
+            [date(2026, 8, 1), date(2026, 7, 1)])
+        # Un período que ya es el ejercicio entero.
+        self.assertEqual(previous_periods(
+            date(2026, 1, 1), date(2026, 12, 31),
+            not_before=date(2026, 1, 1)), [])
