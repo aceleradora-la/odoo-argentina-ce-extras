@@ -270,6 +270,11 @@
                        t-on-click.prevent="() => this.setComparison('none')">
                         <i t-att-class="checkIcon(header.comparison_mode === 'none')"/>Sin comparación
                     </a>
+                    <a href="#" class="dropdown-item"
+                       title="Todos los períodos del ejercicio hasta el elegido: con un mes, mes a mes."
+                       t-on-click.prevent="() => this.setComparison('ytd')">
+                        <i t-att-class="checkIcon(header.comparison_mode === 'ytd')"/>Año a la fecha
+                    </a>
                     <div class="d-flex align-items-center justify-content-between">
                         <a href="#" class="dropdown-item flex-grow-1"
                            t-on-click.prevent="() => this.setComparison('previous_period')">
@@ -323,7 +328,7 @@
                             <label class="form-check-label" for="arfr_show_variation">Mostrar variación %</label>
                         </div>
                         <div class="dropdown-item form-check mb-0"
-                             t-if="header.report_type === 'profit_loss' and header.comparison_mode === 'previous_period'">
+                             t-if="header.report_type === 'profit_loss' and (header.comparison_mode === 'previous_period' or header.comparison_mode === 'ytd')">
                             <input type="checkbox" class="form-check-input" id="arfr_show_period_total"
                                    t-att-checked="header.show_period_total"
                                    t-on-change="(ev) => this.updateFilter('show_period_total', ev.target.checked)"/>
@@ -383,6 +388,13 @@
                                t-on-change="(ev) => this.updateFilter('show_details', ev.target.checked)"/>
                         <label class="form-check-label" for="arfr_show_details">Detalle en PDF/Excel</label>
                     </div>
+                    <hr class="dropdown-divider"/>
+                    <!-- Los filtros se recuerdan por usuario: esto los olvida. -->
+                    <a href="#" class="dropdown-item"
+                       title="El reporte recuerda lo que eligió la última vez. Esto lo vuelve a sus valores por defecto."
+                       t-on-click.prevent="resetFilters">
+                        <i class="fa fa-fw fa-undo me-2"/>Restablecer filtros
+                    </a>
                 </div>
 
                 <!-- Fecha de corte (vencidas) -->
